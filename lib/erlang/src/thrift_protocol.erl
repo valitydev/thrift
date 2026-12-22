@@ -24,6 +24,7 @@
          read/2,
          read/3,
          skip/2,
+         skip/3,
          validate/1,
          flush_transport/1,
          close_transport/1,
@@ -94,19 +95,25 @@ term_to_typeid({list, _}) -> ?tType_LIST.
 %% Structure is like:
 %%    [{Fid, Type}, ...]
 -spec read(#protocol{}, {struct, _Flavour, _StructDef}, atom()) -> {#protocol{}, {ok, tuple()}}.
-read(IProto0, {struct, union, StructDef}, _Tag)
+read(IProto0, Struct = {struct, union, StructDef}, Tag)
   when is_list(StructDef) ->
-    {IProto1, RTuple} = read_union_loop(IProto0, enumerate(1, StructDef)),
+    read_struct(IProto0, Struct, Tag, ?DEFAULT_RECURSION_DEPTH);
+read(IProto0, Struct = {struct, _, StructDef}, Tag)
+  when is_list(StructDef), is_atom(Tag) ->
+    read_struct(IProto0, Struct, Tag, ?DEFAULT_RECURSION_DEPTH).
+
+read_struct(IProto0, {struct, union, StructDef}, _Tag, Depth) ->
+    {IProto1, RTuple} = read_union_loop(IProto0, enumerate(1, StructDef), Depth),
     case RTuple of
       [{_, _} = Data] -> {IProto1, {ok, Data}};
       [] ->              {IProto1, {ok, empty}};
       [_ | _] ->         {IProto1, {ok, {multiple, RTuple}}}
     end;
-read(IProto0, {struct, _, StructDef}, Tag)
-  when is_list(StructDef), is_atom(Tag) ->
+read_struct(IProto0, {struct, _, StructDef}, Tag, Depth) ->
     {IProto1, ok} = read_frag(IProto0, struct_begin),
     {Offset, RTuple0} = construct_default_struct(Tag, StructDef),
-    {IProto2, RTuple1} = read_struct_loop(IProto1, enumerate(Offset + 1, StructDef), RTuple0),
+    {IProto2, RTuple1} = read_struct_loop(
+      IProto1, enumerate(Offset + 1, StructDef), RTuple0, Depth),
     {IProto2, {ok, RTuple1}}.
 
 construct_default_struct(Tag, StructDef) ->
@@ -140,7 +147,15 @@ enumerate(_, []) ->
         (#protocol{}, tprot_data_tag()) ->         {#protocol{}, {ok, any()}        | {error, _Reason}}.
 
 read(IProto, Type) ->
-    case Result = read_frag(IProto, Type) of
+    read_type(IProto, Type, ?DEFAULT_RECURSION_DEPTH).
+
+%% A {struct, Module, StructureName} reference is lazy, so a schema whose types
+%% refer back to themselves recurses one level per wire nesting level. Each
+%% level of composite nesting spends one unit of the same allowance skip/3
+%% uses, seeded at ?DEFAULT_RECURSION_DEPTH, and exceeding it raises the same
+%% error.
+read_type(IProto, Type, Depth) ->
+    case Result = read_frag(IProto, Type, Depth) of
         {IProto2, {ok, Data}} ->
             case validate({Type, Data}) of
                 ok -> Result;
@@ -150,54 +165,60 @@ read(IProto, Type) ->
             Result
     end.
 
-read_frag(IProto, {struct, union, {Module, StructureName}}) when
+read_frag(IProto, Type) ->
+    read_frag(IProto, Type, ?DEFAULT_RECURSION_DEPTH).
+
+read_frag(_IProto, _Type, Depth) when Depth =< 0 ->
+    error({protocol_error, max_skip_depth_exceeded});
+read_frag(IProto, {struct, union, {Module, StructureName}}, Depth) when
   is_atom(Module), is_atom(StructureName) ->
-    read(IProto, Module:struct_info(StructureName), undefined);
-read_frag(IProto, {struct, _, {Module, StructureName}}) when
+    read_struct(IProto, Module:struct_info(StructureName), undefined, Depth);
+read_frag(IProto, {struct, _, {Module, StructureName}}, Depth) when
   is_atom(Module), is_atom(StructureName) ->
-    read(IProto, Module:struct_info(StructureName), Module:record_name(StructureName));
+    read_struct(
+      IProto, Module:struct_info(StructureName), Module:record_name(StructureName), Depth);
 
-read_frag(IProto, S={struct, _, Structure}) when is_list(Structure) ->
-    read(IProto, S, undefined);
+read_frag(IProto, S={struct, _, Structure}, Depth) when is_list(Structure) ->
+    read_struct(IProto, S, undefined, Depth);
 
-read_frag(IProto, {enum, {Module, EnumName}}) when is_atom(Module) ->
-    read_frag(IProto, Module:enum_info(EnumName));
+read_frag(IProto, {enum, {Module, EnumName}}, Depth) when is_atom(Module) ->
+    read_frag(IProto, Module:enum_info(EnumName), Depth);
 
-read_frag(IProto, {enum, Fields}) when is_list(Fields) ->
-    {IProto2, {ok, IVal}} = read_frag(IProto, i32),
+read_frag(IProto, {enum, Fields}, Depth) when is_list(Fields) ->
+    {IProto2, {ok, IVal}} = read_frag(IProto, i32, Depth),
     {EnumVal, IVal} = lists:keyfind(IVal, 2, Fields),
     {IProto2, {ok, EnumVal}};
 
-read_frag(IProto0, {list, Type}) ->
+read_frag(IProto0, {list, Type}, Depth) ->
     {IProto1, #protocol_list_begin{etype = EType, size = Size}} =
-        read_frag(IProto0, list_begin),
+        read_frag(IProto0, list_begin, Depth),
     {EType, EType} = {term_to_typeid(Type), EType},
-    {IProto2, List} = read_list_loop(IProto1, Type, Size),
-    {IProto3, ok} = read_frag(IProto2, list_end),
+    {IProto2, List} = read_list_loop(IProto1, Type, Size, Depth),
+    {IProto3, ok} = read_frag(IProto2, list_end, Depth),
     {IProto3, {ok, List}};
 
-read_frag(IProto0, {map, KeyType, ValType}) ->
+read_frag(IProto0, {map, KeyType, ValType}, Depth) ->
     {IProto1, #protocol_map_begin{size = Size, ktype = KType, vtype = VType}} =
-        read_frag(IProto0, map_begin),
+        read_frag(IProto0, map_begin, Depth),
     _ = case Size of
       0 -> 0;
       _ ->
         {KType, KType} = {term_to_typeid(KeyType), KType},
         {VType, VType} = {term_to_typeid(ValType), VType}
     end,
-    {IProto2, Map} = read_map_loop(IProto1, KeyType, ValType, Size),
-    {IProto3, ok} = read_frag(IProto2, map_end),
+    {IProto2, Map} = read_map_loop(IProto1, KeyType, ValType, Size, Depth),
+    {IProto3, ok} = read_frag(IProto2, map_end, Depth),
     {IProto3, {ok, Map}};
 
-read_frag(IProto0, {set, Type}) ->
+read_frag(IProto0, {set, Type}, Depth) ->
     {IProto1, #protocol_set_begin{etype = EType, size = Size}} =
-        read_frag(IProto0, set_begin),
+        read_frag(IProto0, set_begin, Depth),
     {EType, EType} = {term_to_typeid(Type), EType},
-    {IProto2, Set} = read_set_loop(IProto1, Type, Size),
-    {IProto3, ok} = read_frag(IProto2, set_end),
+    {IProto2, Set} = read_set_loop(IProto1, Type, Size, Depth),
+    {IProto3, ok} = read_frag(IProto2, set_end, Depth),
     {IProto3, {ok, Set}};
 
-read_frag(Protocol, ProtocolType) ->
+read_frag(Protocol, ProtocolType, _Depth) ->
     read_specific(Protocol, ProtocolType).
 
 %% NOTE: Keep this in sync with thrift_protocol_behaviour:read
@@ -210,52 +231,55 @@ read_specific(Proto = #protocol{module = Module,
     {NewData, Result} = Module:read(ModuleData, ProtocolType),
     {Proto#protocol{data = NewData}, Result}.
 
--spec read_list_loop(#protocol{}, any(), non_neg_integer()) -> {#protocol{}, [any()]}.
-read_list_loop(Proto0, ValType, Size) ->
-    read_list_loop(Proto0, ValType, Size, []).
+-spec read_list_loop(#protocol{}, any(), non_neg_integer(), integer()) -> {#protocol{}, [any()]}.
+read_list_loop(Proto0, ValType, Size, Depth) ->
+    read_list_loop(Proto0, ValType, Size, [], Depth).
 
-read_list_loop(Proto0, _ValType, 0, List) ->
+read_list_loop(Proto0, _ValType, 0, List, _Depth) ->
     {Proto0, lists:reverse(List)};
-read_list_loop(Proto0, ValType, Left, List) ->
-    {Proto1, {ok, Val}} = read_frag(Proto0, ValType),
-    read_list_loop(Proto1, ValType, Left - 1, [Val | List]).
+read_list_loop(Proto0, ValType, Left, List, Depth) ->
+    {Proto1, {ok, Val}} = read_frag(Proto0, ValType, Depth - 1),
+    read_list_loop(Proto1, ValType, Left - 1, [Val | List], Depth).
 
--spec read_map_loop(#protocol{}, any(), any(), non_neg_integer()) -> {#protocol{}, map()}.
-read_map_loop(Proto0, KeyType, ValType, Size) ->
-    read_map_loop(Proto0, KeyType, ValType, Size, #{}).
+-spec read_map_loop(#protocol{}, any(), any(), non_neg_integer(), integer()) -> {#protocol{}, map()}.
+read_map_loop(Proto0, KeyType, ValType, Size, Depth) ->
+    read_map_loop(Proto0, KeyType, ValType, Size, #{}, Depth).
 
-read_map_loop(Proto0, _KeyType, _ValType, 0, Map) ->
+read_map_loop(Proto0, _KeyType, _ValType, 0, Map, _Depth) ->
     {Proto0, Map};
-read_map_loop(Proto0, KeyType, ValType, Left, Map) ->
-    {Proto1, {ok, Key}} = read_frag(Proto0, KeyType),
-    {Proto2, {ok, Val}} = read_frag(Proto1, ValType),
-    read_map_loop(Proto2, KeyType, ValType, Left - 1, maps:put(Key, Val, Map)).
+read_map_loop(Proto0, KeyType, ValType, Left, Map, Depth) ->
+    {Proto1, {ok, Key}} = read_frag(Proto0, KeyType, Depth - 1),
+    {Proto2, {ok, Val}} = read_frag(Proto1, ValType, Depth - 1),
+    read_map_loop(Proto2, KeyType, ValType, Left - 1, maps:put(Key, Val, Map), Depth).
 
--spec read_set_loop(#protocol{}, any(), non_neg_integer()) -> {#protocol{}, ordsets:ordset(any())}.
-read_set_loop(Proto0, ValType, Size) ->
-    read_set_loop(Proto0, ValType, Size, ordsets:new()).
+-spec read_set_loop(#protocol{}, any(), non_neg_integer(), integer()) ->
+    {#protocol{}, ordsets:ordset(any())}.
+read_set_loop(Proto0, ValType, Size, Depth) ->
+    read_set_loop(Proto0, ValType, Size, ordsets:new(), Depth).
 
-read_set_loop(Proto0, _ValType, 0, Set) ->
+read_set_loop(Proto0, _ValType, 0, Set, _Depth) ->
     {Proto0, Set};
-read_set_loop(Proto0, ValType, Left, Set) ->
-    {Proto1, {ok, Val}} = read_frag(Proto0, ValType),
-    read_set_loop(Proto1, ValType, Left - 1, ordsets:add_element(Val, Set)).
+read_set_loop(Proto0, ValType, Left, Set, Depth) ->
+    {Proto1, {ok, Val}} = read_frag(Proto0, ValType, Depth - 1),
+    read_set_loop(Proto1, ValType, Left - 1, ordsets:add_element(Val, Set), Depth).
 
-read_struct_loop(IProto0, StructIndex, RTuple) ->
+read_struct_loop(IProto0, StructIndex, RTuple, Depth) ->
   read_struct_loop(
     IProto0, StructIndex,
     fun ({N, _, Val}, Acc) -> setelement(N, Acc, Val) end,
-    RTuple
+    RTuple,
+    Depth
   ).
 
-read_union_loop(IProto0, StructIndex) ->
+read_union_loop(IProto0, StructIndex, Depth) ->
   read_struct_loop(
     IProto0, StructIndex,
     fun ({_, Name, Val}, Was) -> [{Name, Val} | Was] end,
-    []
+    [],
+    Depth
   ).
 
-read_struct_loop(IProto0, StructIndex, Fun, Acc) ->
+read_struct_loop(IProto0, StructIndex, Fun, Acc, Depth) ->
     {IProto1, #protocol_field_begin{type = FType, id = Fid}} = read_frag(IProto0, field_begin),
     case {FType, Fid} of
         {?tType_STOP, _} ->
@@ -266,92 +290,103 @@ read_struct_loop(IProto0, StructIndex, Fun, Acc) ->
                 {N, Fid, Type, Name} ->
                     case term_to_typeid(Type) of
                         FType ->
-                            {IProto2, {ok, Val}} = read_frag(IProto1, Type),
+                            {IProto2, {ok, Val}} = read_frag(IProto1, Type, Depth - 1),
                             {IProto3, ok} = read_frag(IProto2, field_end),
                             NewAcc = Fun({N, Name, Val}, Acc),
-                            read_struct_loop(IProto3, StructIndex, Fun, NewAcc);
+                            read_struct_loop(IProto3, StructIndex, Fun, NewAcc, Depth);
                         _Expected ->
                             error_logger:info_msg(
                                 "Skipping field ~p with wrong type: ~p~n",
                                 [Name, typeid_to_atom(FType)]),
-                            skip_field(FType, IProto1, StructIndex, Acc)
+                            skip_field(FType, IProto1, StructIndex, Acc, Depth)
                     end;
                 false ->
                     error_logger:info_msg(
                         "Skipping unknown field [~p] with type: ~p~n",
                         [Fid, typeid_to_atom(FType)]),
-                    skip_field(FType, IProto1, StructIndex, Acc)
+                    skip_field(FType, IProto1, StructIndex, Acc, Depth)
             end
     end.
 
-skip_field(FType, IProto0, StructIndex, Acc) ->
+skip_field(FType, IProto0, StructIndex, Acc, Depth) ->
     FTypeAtom = typeid_to_atom(FType),
     {IProto1, ok} = skip(IProto0, FTypeAtom),
     {IProto2, ok} = read_frag(IProto1, field_end),
-    read_struct_loop(IProto2, StructIndex, Acc).
+    read_struct_loop(IProto2, StructIndex, Acc, Depth).
 
 -spec skip(#protocol{}, any()) -> {#protocol{}, ok}.
 
-skip(Proto0, struct) ->
+%% What this walks is decided by type ids taken off the wire rather than by
+%% the IDL, so the peer picks the nesting and pays three bytes a level for it.
+%% The allowance starts fresh here and is spent only by nesting, not by the
+%% number of elements in a container.
+skip(Proto, Type) ->
+    skip(Proto, Type, ?DEFAULT_RECURSION_DEPTH).
+
+-spec skip(#protocol{}, any(), integer()) -> {#protocol{}, ok}.
+
+skip(_Proto, _Type, Depth) when Depth =< 0 ->
+    error({protocol_error, max_skip_depth_exceeded});
+skip(Proto0, struct, Depth) ->
     {Proto1, ok} = read_frag(Proto0, struct_begin),
-    {Proto2, ok} = skip_struct_loop(Proto1),
+    {Proto2, ok} = skip_struct_loop(Proto1, Depth),
     {Proto3, ok} = read_frag(Proto2, struct_end),
     {Proto3, ok};
 
-skip(Proto0, map) ->
+skip(Proto0, map, Depth) ->
     {Proto1, Map} = read_frag(Proto0, map_begin),
-    {Proto2, ok} = skip_map_loop(Proto1, Map),
+    {Proto2, ok} = skip_map_loop(Proto1, Map, Depth),
     {Proto3, ok} = read_frag(Proto2, map_end),
     {Proto3, ok};
 
-skip(Proto0, set) ->
+skip(Proto0, set, Depth) ->
     {Proto1, Set} = read_frag(Proto0, set_begin),
-    {Proto2, ok} = skip_set_loop(Proto1, Set),
+    {Proto2, ok} = skip_set_loop(Proto1, Set, Depth),
     {Proto3, ok} = read_frag(Proto2, set_end),
     {Proto3, ok};
 
-skip(Proto0, list) ->
+skip(Proto0, list, Depth) ->
     {Proto1, List} = read_frag(Proto0, list_begin),
-    {Proto2, ok} = skip_list_loop(Proto1, List),
+    {Proto2, ok} = skip_list_loop(Proto1, List, Depth),
     {Proto3, ok} = read_frag(Proto2, list_end),
     {Proto3, ok};
 
-skip(Proto0, Type) when is_atom(Type) ->
+skip(Proto0, Type, _Depth) when is_atom(Type) ->
     {Proto1, _Ignore} = read_frag(Proto0, Type),
     {Proto1, ok};
 
-skip(Proto0, Type) when is_integer(Type) ->
-    skip(Proto0, typeid_to_atom(Type)).
+skip(Proto0, Type, Depth) when is_integer(Type) ->
+    skip(Proto0, typeid_to_atom(Type), Depth).
 
-skip_struct_loop(Proto0) ->
+skip_struct_loop(Proto0, Depth) ->
     {Proto1, #protocol_field_begin{type = Type}} = read(Proto0, field_begin),
     case Type of
         ?tType_STOP ->
             {Proto1, ok};
         _Else ->
-            {Proto2, ok} = skip(Proto1, Type),
+            {Proto2, ok} = skip(Proto1, typeid_to_atom(Type), Depth - 1),
             {Proto3, ok} = read(Proto2, field_end),
-            skip_struct_loop(Proto3)
+            skip_struct_loop(Proto3, Depth)
     end.
 
-skip_map_loop(Proto0, #protocol_map_begin{size = 0}) ->
+skip_map_loop(Proto0, #protocol_map_begin{size = 0}, _Depth) ->
     {Proto0, ok};
-skip_map_loop(Proto0, Map = #protocol_map_begin{ktype = Ktype, vtype = Vtype, size = Size}) ->
-    {Proto1, ok} = skip(Proto0, Ktype),
-    {Proto2, ok} = skip(Proto1, Vtype),
-    skip_map_loop(Proto2, Map#protocol_map_begin{size = Size - 1}).
+skip_map_loop(Proto0, Map = #protocol_map_begin{ktype = Ktype, vtype = Vtype, size = Size}, Depth) ->
+    {Proto1, ok} = skip(Proto0, typeid_to_atom(Ktype), Depth - 1),
+    {Proto2, ok} = skip(Proto1, typeid_to_atom(Vtype), Depth - 1),
+    skip_map_loop(Proto2, Map#protocol_map_begin{size = Size - 1}, Depth).
 
-skip_set_loop(Proto0, #protocol_set_begin{size = 0}) ->
+skip_set_loop(Proto0, #protocol_set_begin{size = 0}, _Depth) ->
     {Proto0, ok};
-skip_set_loop(Proto0, Map = #protocol_set_begin{etype = Etype, size = Size}) ->
-    {Proto1, ok} = skip(Proto0, Etype),
-    skip_set_loop(Proto1, Map#protocol_set_begin{size = Size - 1}).
+skip_set_loop(Proto0, Map = #protocol_set_begin{etype = Etype, size = Size}, Depth) ->
+    {Proto1, ok} = skip(Proto0, typeid_to_atom(Etype), Depth - 1),
+    skip_set_loop(Proto1, Map#protocol_set_begin{size = Size - 1}, Depth).
 
-skip_list_loop(Proto0, #protocol_list_begin{size = 0}) ->
+skip_list_loop(Proto0, #protocol_list_begin{size = 0}, _Depth) ->
     {Proto0, ok};
-skip_list_loop(Proto0, Map = #protocol_list_begin{etype = Etype, size = Size}) ->
-    {Proto1, ok} = skip(Proto0, Etype),
-    skip_list_loop(Proto1, Map#protocol_list_begin{size = Size - 1}).
+skip_list_loop(Proto0, Map = #protocol_list_begin{etype = Etype, size = Size}, Depth) ->
+    {Proto1, ok} = skip(Proto0, typeid_to_atom(Etype), Depth - 1),
+    skip_list_loop(Proto1, Map#protocol_list_begin{size = Size - 1}, Depth).
 
 
 %%--------------------------------------------------------------------

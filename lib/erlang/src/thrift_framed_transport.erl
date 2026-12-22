@@ -21,6 +21,8 @@
 
 -behaviour(thrift_transport).
 
+-include("thrift_constants.hrl").
+
 %% constructor
 -export([new/1]).
 %% protocol callbacks
@@ -99,8 +101,26 @@ when is_integer(Len), Len >= 0 ->
 next_frame(Transport) ->
   case thrift_transport:read_exact(Transport, 4) of
     {NewState, {ok, <<FrameLength:32/integer-signed-big>>}} ->
-      thrift_transport:read_exact(NewState, FrameLength);
+      case check_frame_length(FrameLength) of
+        ok ->
+          thrift_transport:read_exact(NewState, FrameLength);
+        {error, Reason} ->
+          {NewState, {error, Reason}}
+      end;
     Error -> Error
+  end.
+
+max_frame_size() ->
+  application:get_env(thrift, max_frame_size, ?DEFAULT_MAX_FRAME_SIZE).
+
+check_frame_length(FrameLength) when FrameLength < 0 ->
+  {error, {framing_error, negative_frame_size, FrameLength}};
+check_frame_length(FrameLength) ->
+  case max_frame_size() of
+    Max when FrameLength > Max ->
+      {error, {framing_error, frame_size_exceeds_maximum, FrameLength, Max}};
+    _ ->
+      ok
   end.
 
 

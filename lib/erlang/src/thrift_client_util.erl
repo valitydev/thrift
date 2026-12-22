@@ -40,7 +40,8 @@ split_options([], ProtoIn, TransIn) ->
 split_options([Opt = {OptKey, _} | Rest], ProtoIn, TransIn)
   when OptKey =:= strict_read;
        OptKey =:= strict_write;
-       OptKey =:= protocol ->
+       OptKey =:= protocol;
+       OptKey =:= max_message_size ->
     split_options(Rest, [Opt | ProtoIn], TransIn);
 
 split_options([Opt = {OptKey, _} | Rest], ProtoIn, TransIn)
@@ -91,7 +92,12 @@ new(Host, Port, Service, Options)
 new_multiplexed(Host, Port, Services, Options) when is_integer(Port),
                                                     is_list(Services),
                                                     is_list(Options) ->
-    new_multiplexed(thrift_socket_transport:new_transport_factory(Host, Port, Options), Services, Options).
+    {ProtoOpts, TransOpts0} = split_options(Options),
+    {TransportModule, TransOpts} = case lists:keytake(ssltransport, 1, TransOpts0) of
+                                        {value, {_, true}, TransOpts1} -> {thrift_sslsocket_transport, TransOpts1};
+                                        false -> {thrift_socket_transport, TransOpts0}
+                                    end,
+    new_multiplexed(TransportModule:new_transport_factory(Host, Port, TransOpts), Services, ProtoOpts).
 
 -spec new_multiplexed(TransportFactoryTuple, Services, Options) -> {ok, ServiceThriftClientList} when
     TransportFactoryTuple   :: {ok, TransportFactory::term()},
