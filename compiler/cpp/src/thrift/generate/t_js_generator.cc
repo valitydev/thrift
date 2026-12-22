@@ -65,6 +65,8 @@ public:
     std::map<std::string, std::string>::const_iterator iter;
 
     gen_node_ = false;
+    gen_node_runtime_package_ = "thrift";
+    gen_object_maps_ = false;
     gen_jquery_ = false;
     gen_ts_ = false;
     gen_es6_ = false;
@@ -82,6 +84,10 @@ public:
     for (iter = parsed_options.begin(); iter != parsed_options.end(); ++iter) {
       if( iter->first.compare("node") == 0) {
         gen_node_ = true;
+      } else if (iter->first == "runtime_package") {
+        gen_node_runtime_package_ = iter->second;
+      } else if (iter->first == "object_maps") {
+        gen_object_maps_ = true;
       } else if( iter->first.compare("jquery") == 0) {
         gen_jquery_ = true;
       } else if( iter->first.compare("ts") == 0) {
@@ -253,9 +259,12 @@ public:
   std::string get_import_path(t_service* service);
   std::string declare_field(t_field* tfield, bool init = false, bool obj = false);
   std::string function_signature(t_function* tfunction,
-                                 std::string prefix = "",
-                                 bool include_callback = false);
-  std::string argument_list(t_struct* tstruct, bool include_callback = false);
+                               std::string prefix = "",
+                               bool include_callback = false,
+                               const std::string& callback_name = "callback");
+  std::string argument_list(t_struct* tstruct,
+                          bool include_callback = false,
+                          const std::string& callback_name = "callback");
   std::string type_to_enum(t_type* ttype);
   std::string make_valid_nodeJs_identifier(std::string const& name);
   std::string next_identifier_name(std::vector<t_field*> const& fields, std::string const& base_name);
@@ -276,7 +285,8 @@ public:
            "//\n";
   }
 
-  t_type* get_contained_type(t_type* t);
+  std::string copy_value(t_type* type, const std::string& value);
+  const char* map_constructor() const;
 
   std::vector<std::string> js_namespace_pieces(t_program* p) {
     std::string ns = p->get_namespace("js");
@@ -336,9 +346,10 @@ public:
    * TypeScript Definition File helper functions
    */
 
-  string ts_function_signature(t_function* tfunction, bool include_callback);
-  string ts_get_type(t_type* type);
-
+  string ts_function_signature(t_function* tfunction,
+                               bool include_callback,
+                               const std::string& callback_name = "callback");
+  string ts_get_type(t_type* type, bool input = false);
   /**
    * Special indentation for TypeScript Definitions because of the module.
    * Returns the normal indentation + "  " if a module was defined.
@@ -385,6 +396,12 @@ private:
    * True if we should generate NodeJS-friendly RPC services.
    */
   bool gen_node_;
+
+  /**
+   * Name of a thrift runtime package to require.
+   */
+  std::string gen_node_runtime_package_;
+  bool gen_object_maps_;
 
   /**
    * True if we should generate services that use jQuery ajax (async/sync).
@@ -566,13 +583,13 @@ string t_js_generator::js_includes() {
         // Bigint codegen references `thrift.toBigInt` / `thrift.fromBigInt`
         // at deserialize / serialize sites, so the ESM include path needs a
         // namespace binding alongside the named `Thrift` import.
-        result += "import * as thrift from 'thrift';\n";
+        result += "import * as thrift from '" + gen_node_runtime_package_ + "';\n";
         result += "const { Thrift } = thrift;\n";
       } else {
-        result += "import { Thrift } from 'thrift';\n";
+        result += "import { Thrift } from '" + gen_node_runtime_package_ + "';\n";
       }
     } else {
-      result += js_const_type_ + "thrift = require('thrift');\n"
+      result += js_const_type_ + "thrift = require('" + gen_node_runtime_package_ + "');\n"
           + js_const_type_ + "Thrift = thrift.Thrift;\n";
     }
     if (!gen_native_promise_ && !gen_es6_) {
@@ -594,6 +611,10 @@ string t_js_generator::js_includes() {
     return result;
   }
   string result = "if (typeof Int64 === 'undefined' && typeof require === 'function') {\n  " + js_const_type_ + "Int64 = require('node-int64');\n}\n";
+  if (!gen_object_maps_) {
+    // Capture the browser Map before an unnamespaced generated type can replace it.
+    result += "Thrift._nativeMap = Thrift._nativeMap || (typeof globalThis === 'object' ? globalThis : self).Map;\n";
+  }
   return result;
 }
 
@@ -603,7 +624,7 @@ string t_js_generator::js_includes() {
 string t_js_generator::ts_includes() {
   if (gen_node_) {
     string result =
-        "import thrift = require('thrift');\n"
+        "import thrift = require('" + gen_node_runtime_package_ + "');\n"
         "import Thrift = thrift.Thrift;\n";
     if (!gen_native_promise_) {
       result += "import Q = require('q');\n";
@@ -625,7 +646,7 @@ string t_js_generator::ts_includes() {
 string t_js_generator::ts_service_includes() {
   if (gen_node_) {
     string result =
-        "import thrift = require('thrift');\n"
+        "import thrift = require('" + gen_node_runtime_package_ + "');\n"
         "import Thrift = thrift.Thrift;";
     if (!gen_native_promise_) {
       result += "\nimport Q = require('q');";
@@ -881,29 +902,45 @@ string t_js_generator::render_const_value(t_type* type, t_const_value* value) {
     indent_down();
     out << '\n' << indent() << "})";
   } else if (type->is_map()) {
-    t_type* ktype = ((t_map*)type)->get_key_type();
+    if (gen_object_maps_) {
+      t_type* ktype = ((t_map*)type)->get_key_type();
 
-    t_type* vtype = ((t_map*)type)->get_val_type();
-    out << "{" << '\n';
-    indent_up();
+      t_type* vtype = ((t_map*)type)->get_val_type();
+      out << "{" << '\n';
+      indent_up();
 
-    const map<t_const_value*, t_const_value*, t_const_value::value_compare>& val = value->get_map();
-    map<t_const_value*, t_const_value*, t_const_value::value_compare>::const_iterator v_iter;
-    for (v_iter = val.begin(); v_iter != val.end(); ++v_iter) {
-      if (v_iter != val.begin())
-        out << "," << '\n';
+      const map<t_const_value*, t_const_value*, t_const_value::value_compare>& val = value->get_map();
+      map<t_const_value*, t_const_value*, t_const_value::value_compare>::const_iterator v_iter;
+      for (v_iter = val.begin(); v_iter != val.end(); ++v_iter) {
+        if (v_iter != val.begin())
+          out << "," << '\n';
 
-      if (ktype->is_base_type() && ((t_base_type*)get_true_type(ktype))->get_base() == t_base_type::TYPE_I64){
-        out << indent() << "\"" << v_iter->first->get_integer() << "\"";
-      } else {
-        out << indent() << render_const_value(ktype, v_iter->first);
+        if (ktype->is_base_type() && ((t_base_type*)get_true_type(ktype))->get_base() == t_base_type::TYPE_I64){
+          out << indent() << "\"" << v_iter->first->get_integer() << "\"";
+        } else {
+          out << indent() << render_const_value(ktype, v_iter->first);
+        }
+
+        out << " : ";
+        out << render_const_value(vtype, v_iter->second);
       }
-
-      out << " : ";
-      out << render_const_value(vtype, v_iter->second);
+      indent_down();
+      out << '\n' << indent() << "}";
+    } else {
+      auto* map_type = static_cast<t_map*>(type);
+      out << "new " << map_constructor() << "([";
+      indent_up();
+      const auto& entries = value->get_map();
+      for (auto entry = entries.begin(); entry != entries.end(); ++entry) {
+        if (entry != entries.begin()) {
+          out << ',';
+        }
+        out << '\n' << indent() << '[' << render_const_value(map_type->get_key_type(), entry->first)
+            << ", " << render_const_value(map_type->get_val_type(), entry->second) << ']';
+      }
+      indent_down();
+      out << '\n' << indent() << "])";
     }
-    indent_down();
-    out << '\n' << indent() << "}";
   } else if (type->is_list() || type->is_set()) {
     t_type* etype;
     if (type->is_list()) {
@@ -948,20 +985,80 @@ void t_js_generator::generate_js_struct(t_struct* tstruct, bool is_exception) {
   generate_js_struct_definition(f_types_, tstruct, is_exception);
 }
 
-/**
- * Return type of contained elements for a container type. For maps
- * this is type of value (keys are always strings in js)
- */
-t_type* t_js_generator::get_contained_type(t_type* t) {
-  t_type* etype;
-  if (t->is_list()) {
-    etype = ((t_list*)t)->get_elem_type();
-  } else if (t->is_set()) {
-    etype = ((t_set*)t)->get_elem_type();
-  } else {
-    etype = ((t_map*)t)->get_val_type();
+const char* t_js_generator::map_constructor() const {
+  return gen_node_ ? "(typeof globalThis === 'object' ? globalThis : global).Map"
+                   : "Thrift._nativeMap";
+}
+
+// Copy constructor input recursively without depending on the selected runtime's copyMap.
+string t_js_generator::copy_value(t_type* type, const string& value) {
+  type = get_true_type(type);
+  if (gen_object_maps_ && type->is_container()) {
+    const string copy = type->is_map() ? "Thrift.copyMap" : "Thrift.copyList";
+    string types;
+    auto* element = type;
+    while (element->is_container()) {
+      if (element->is_map()) {
+        element = get_true_type(static_cast<t_map*>(element)->get_val_type());
+      } else if (element->is_list()) {
+        element = get_true_type(static_cast<t_list*>(element)->get_elem_type());
+      } else {
+        element = get_true_type(static_cast<t_set*>(element)->get_elem_type());
+      }
+      if (element->is_container()) {
+        types += element->is_map() ? "Thrift.copyMap, " : "Thrift.copyList, ";
+      }
+    }
+    types += element->is_struct() ? js_type_namespace(element->get_program()) + element->get_name()
+                                  : "null";
+    return copy + '(' + value + ", [" + types + "])";
   }
-  return etype;
+  if (type->is_map()) {
+    auto* map_type = static_cast<t_map*>(type);
+    const string map = map_constructor();
+    const string is_native = value + " instanceof " + map;
+    auto* key_type = get_true_type(map_type->get_key_type());
+    const string entry = tmp("entry");
+    const string raw_key = entry + "[0]";
+    string key = raw_key;
+    if (key_type->is_enum()) {
+      key = is_native + " ? " + raw_key + " : Number(" + raw_key + ")";
+    } else if (key_type->is_base_type()) {
+      switch (static_cast<t_base_type*>(key_type)->get_base()) {
+        case t_base_type::TYPE_BOOL:
+          key = is_native + " ? " + raw_key + " : " + raw_key + " === 'true' || "
+                + raw_key + " === '1'";
+          break;
+        case t_base_type::TYPE_I8:
+        case t_base_type::TYPE_I16:
+        case t_base_type::TYPE_I32:
+        case t_base_type::TYPE_DOUBLE:
+          key = is_native + " ? " + raw_key + " : Number(" + raw_key + ")";
+          break;
+        case t_base_type::TYPE_I64:
+          key = is_native + " ? " + raw_key + " : ";
+          key += gen_bigint_ ? "BigInt(" + raw_key + ")"
+                             : "new Int64(BigInt.asUintN(64, BigInt(" + raw_key + ")).toString(16))";
+          break;
+        default:
+          break;
+      }
+    }
+    return value + " == null ? " + value + " : new " + map + "(Array.from(" + is_native + " ? "
+           + value + " : Object.entries(" + value + "), function(" + entry + ") { return [" + key
+           + ", " + copy_value(map_type->get_val_type(), entry + "[1]") + "]; }))";
+  }
+  if (type->is_list() || type->is_set()) {
+    t_type* element_type = type->is_list() ? static_cast<t_list*>(type)->get_elem_type()
+                                          : static_cast<t_set*>(type)->get_elem_type();
+    const string element = tmp("element");
+    return value + " == null ? " + value + " : Array.from(" + value + ", function(" + element
+           + ") { return " + copy_value(element_type, element) + "; })";
+  }
+  if (type->is_struct()) {
+    return "new " + js_type_namespace(type->get_program()) + type->get_name() + '(' + value + ')';
+  }
+  return value;
 }
 
 /**
@@ -1085,47 +1182,12 @@ void t_js_generator::generate_js_struct_definition(ostream& out,
     }
 
     for (m_iter = members.begin(); m_iter != members.end(); ++m_iter) {
-      t_type* t = get_true_type((*m_iter)->get_type());
-      indent(out) << "if (args." << (*m_iter)->get_name() << " !== undefined && args." << (*m_iter)->get_name() << " !== null) {" << '\n';
+      const string& name = (*m_iter)->get_name();
+      const string argument = "args." + name;
+      indent(out) << "if (" << argument << " !== undefined && " << argument << " !== null) {" << '\n';
       indent_up();
-      indent(out) << "this." << (*m_iter)->get_name();
-
-      if (t->is_struct()) {
-        out << (" = new " + js_type_namespace(t->get_program()) + t->get_name() +
-                "(args."+(*m_iter)->get_name() +");");
-        out << '\n';
-      } else if (t->is_container()) {
-        t_type* etype = get_contained_type(t);
-        string copyFunc = t->is_map() ? "Thrift.copyMap" : "Thrift.copyList";
-        string type_list = "";
-
-        while (etype->is_container()) {
-          if (type_list.length() > 0) {
-            type_list += ", ";
-          }
-          type_list += etype->is_map() ? "Thrift.copyMap" : "Thrift.copyList";
-          etype = get_contained_type(etype);
-        }
-
-        if (etype->is_struct()) {
-          if (type_list.length() > 0) {
-            type_list += ", ";
-          }
-          type_list += js_type_namespace(etype->get_program()) + etype->get_name();
-        }
-        else {
-          if (type_list.length() > 0) {
-            type_list += ", ";
-          }
-          type_list += "null";
-        }
-
-        out << (" = " + copyFunc + "(args." + (*m_iter)->get_name() +
-                ", [" + type_list + "]);");
-        out << '\n';
-      } else {
-        out << " = args." << (*m_iter)->get_name() << ";" << '\n';
-      }
+      indent(out) << "this." << name << " = " << copy_value((*m_iter)->get_type(), argument)
+                  << ';' << '\n';
 
       indent_down();
       if (!(*m_iter)->get_req()) {
@@ -1137,7 +1199,7 @@ void t_js_generator::generate_js_struct_definition(ostream& out,
       indent(out) << "}" << '\n';
       if (gen_ts_) {
         f_types_ts_ << (*m_iter)->get_name() << ts_get_req(*m_iter) << ": "
-                    << ts_get_type((*m_iter)->get_type()) << "; ";
+                    << ts_get_type((*m_iter)->get_type(), true) << "; ";
       }
     }
     indent_down();
@@ -1992,6 +2054,7 @@ void t_js_generator::generate_service_client(t_service* tservice) {
   for (f_iter = functions.begin(); f_iter != functions.end(); ++f_iter) {
     t_struct* arg_struct = (*f_iter)->get_arglist();
     const vector<t_field*>& fields = arg_struct->get_members();
+    const std::string callback_name = next_identifier_name(fields, "callback");
     vector<t_field*>::const_iterator fld_iter;
     string funname = (*f_iter)->get_name();
     string arglist = argument_list(arg_struct);
@@ -2002,21 +2065,17 @@ void t_js_generator::generate_service_client(t_service* tservice) {
       indent(f_service_) << funname << " (" << arglist << ") {" << '\n';
     } else {
       indent(f_service_) << js_namespace(tservice->get_program()) << service_name_ << "Client.prototype."
-                << function_signature(*f_iter, "", !gen_es6_) << " {" << '\n';
+                << function_signature(*f_iter, "", !gen_es6_, callback_name) << " {" << '\n';
     }
 
     indent_up();
 
     if (gen_ts_) {
       // function definition without callback
-      f_service_ts_ << ts_print_doc(*f_iter) << ts_indent() << ts_function_signature(*f_iter, false) << '\n';
-      if (!gen_es6_) {
-        // overload with callback
-        f_service_ts_ << ts_print_doc(*f_iter) << ts_indent() << ts_function_signature(*f_iter, true) << '\n';
-      } else {
-        // overload with callback
-        f_service_ts_ << ts_print_doc(*f_iter) << ts_indent() << ts_function_signature(*f_iter, true) << '\n';
-      }
+      f_service_ts_ << ts_print_doc(*f_iter) << ts_indent()
+                    << ts_function_signature(*f_iter, false, callback_name) << '\n';
+      f_service_ts_ << ts_print_doc(*f_iter) << ts_indent()
+                    << ts_function_signature(*f_iter, true, callback_name) << '\n';
     }
 
     if (gen_es6_ && gen_node_) {
@@ -2034,7 +2093,7 @@ void t_js_generator::generate_service_client(t_service* tservice) {
       indent(f_service_) << "});" << '\n';
     } else if (gen_node_) { // Node.js output      ./gen-nodejs
       f_service_ << indent() << "this._seqid = this.new_seqid();" << '\n' << indent()
-                 << "if (callback === undefined) {" << '\n';
+                 << "if (" << callback_name << " === undefined) {" << '\n';
       indent_up();
       if (gen_native_promise_) {
         f_service_ << indent() << js_const_type_ << "self = this;" << '\n' << indent()
@@ -2077,7 +2136,7 @@ void t_js_generator::generate_service_client(t_service* tservice) {
       indent_down();
       indent(f_service_) << "} else {" << '\n';
       indent_up();
-      f_service_ << indent() << "this._reqs[this.seqid()] = callback;" << '\n' << indent()
+      f_service_ << indent() << "this._reqs[this.seqid()] = " << callback_name << ";" << '\n' << indent()
                  << "this.send_" << funname << "(" << arglist << ");" << '\n';
       indent_down();
       indent(f_service_) << "}" << '\n';
@@ -2095,7 +2154,7 @@ void t_js_generator::generate_service_client(t_service* tservice) {
       f_service_ << indent() << "});" << '\n';
 
     } else if (gen_jquery_) { // jQuery output       ./gen-js
-      f_service_ << indent() << "if (callback === undefined) {" << '\n';
+      f_service_ << indent() << "if (" << callback_name << " === undefined) {" << '\n';
       indent_up();
       f_service_ << indent() << "this.send_" << funname << "(" << arglist << ");" << '\n';
       if (!(*f_iter)->is_oneway()) {
@@ -2119,9 +2178,9 @@ void t_js_generator::generate_service_client(t_service* tservice) {
       f_service_ << indent() << "}" << '\n';
     } else { // Standard JavaScript ./gen-js
       f_service_ << indent() << "this.send_" << funname << "(" << arglist
-                 << (arglist.empty() ? "" : ", ") << "callback); " << '\n';
+                 << (arglist.empty() ? "" : ", ") << callback_name << "); " << '\n';
       if (!(*f_iter)->is_oneway()) {
-        f_service_ << indent() << "if (!callback) {" << '\n';
+        f_service_ << indent() << "if (!" << callback_name << ") {" << '\n';
         f_service_ << indent();
         if (!(*f_iter)->get_returntype()->is_void()) {
           f_service_ << "  return ";
@@ -2145,11 +2204,11 @@ void t_js_generator::generate_service_client(t_service* tservice) {
         indent(f_service_) << "send_" << funname << " (" << arglist << ") {" << '\n';
       } else {
         // ES6 js still uses callbacks here. Should refactor this to promise style later..
-        indent(f_service_) << "send_" << funname << " (" << argument_list(arg_struct, true) << ") {" << '\n';
+        indent(f_service_) << "send_" << funname << " (" << argument_list(arg_struct, true, callback_name) << ") {" << '\n';
       }
     } else {
       indent(f_service_) << js_namespace(tservice->get_program()) << service_name_ << "Client.prototype.send_"
-                << function_signature(*f_iter, "", !gen_node_) << " {" << '\n';
+                << function_signature(*f_iter, "", !gen_node_, callback_name) << " {" << '\n';
     }
 
     indent_up();
@@ -2220,12 +2279,12 @@ void t_js_generator::generate_service_client(t_service* tservice) {
       }
     } else {
       if (gen_jquery_) {
-        f_service_ << indent() << "return this.output.getTransport().flush(callback);" << '\n';
+        f_service_ << indent() << "return this.output.getTransport().flush(" << callback_name << ");" << '\n';
       } else if (gen_es6_) {
         f_service_ << indent() << js_const_type_ << "self = this;" << '\n';
         if((*f_iter)->is_oneway()) {
           f_service_ << indent() << "this.output.getTransport().flush(true, null);" << '\n';
-          f_service_ << indent() << "callback();" << '\n';
+          f_service_ << indent() << callback_name << "();" << '\n';
         } else {
           f_service_ << indent() << "this.output.getTransport().flush(true, () => {" << '\n';
           indent_up();
@@ -2235,16 +2294,16 @@ void t_js_generator::generate_service_client(t_service* tservice) {
           f_service_ << indent() << "} catch (e) {" << '\n';
           f_service_ << indent() << "  error = e;" << '\n';
           f_service_ << indent() << "}" << '\n';
-          f_service_ << indent() << "callback(error, result);" << '\n';
+          f_service_ << indent() << callback_name << "(error, result);" << '\n';
           indent_down();
           f_service_ << indent() << "});" << '\n';
         }
       } else {
-        f_service_ << indent() << "if (callback) {" << '\n';
+        f_service_ << indent() << "if (" << callback_name << ") {" << '\n';
         indent_up();
         if((*f_iter)->is_oneway()) {
           f_service_ << indent() << "this.output.getTransport().flush(true, null);" << '\n';
-          f_service_ << indent() << "callback();" << '\n';
+          f_service_ << indent() << callback_name << "();" << '\n';
         } else {
           f_service_ << indent() << js_const_type_ << "self = this;" << '\n';
           f_service_ << indent() << "this.output.getTransport().flush(true, function() {" << '\n';
@@ -2255,7 +2314,7 @@ void t_js_generator::generate_service_client(t_service* tservice) {
           f_service_ << indent() << "} catch (e) {" << '\n';
           f_service_ << indent() << "  result = e;" << '\n';
           f_service_ << indent() << "}" << '\n';
-          f_service_ << indent() << "callback(result);" << '\n';
+          f_service_ << indent() << callback_name << "(result);" << '\n';
           indent_down();
           f_service_ << indent() << "});" << '\n';
         }
@@ -2528,7 +2587,8 @@ void t_js_generator::generate_deserialize_container(ostream& out, t_type* ttype,
 
   // Declare variables, read header
   if (ttype->is_map()) {
-    out << indent() << prefix << " = {};" << '\n';
+    out << indent() << prefix << " = "
+        << (gen_object_maps_ ? "{}" : string("new ") + map_constructor() + "()") << ';' << '\n';
 
     out << indent() << js_const_type_ << rtmp3 << " = input.readMapBegin();" << '\n';
     out << indent() << js_const_type_ << size << " = " << rtmp3 << ".size || 0;" << '\n';
@@ -2595,6 +2655,10 @@ void t_js_generator::generate_deserialize_map_element(ostream& out, t_map* tmap,
 
   generate_deserialize_field(out, &fkey);
   generate_deserialize_field(out, &fval);
+  if (!gen_object_maps_) {
+    indent(out) << prefix << ".set(" << key << ", " << val << ");" << '\n';
+    return;
+  }
 
   // A map key comes off the wire, and the map is a plain object, on which
   // "__proto__" is not an ordinary member name: a plain assignment under it
@@ -2748,6 +2812,24 @@ void t_js_generator::generate_serialize_struct(ostream& out, t_struct* tstruct, 
  * Writes out a container
  */
 void t_js_generator::generate_serialize_container(ostream& out, t_type* ttype, string prefix) {
+  if (!gen_object_maps_ && ttype->is_map()) {
+    auto* map_type = static_cast<t_map*>(ttype);
+    const string map = tmp("map");
+    const string key = tmp("kiter");
+    const string value = tmp("viter");
+    indent(out) << js_const_type_ << map << " = " << prefix << " instanceof " << map_constructor()
+                << " ? " << prefix << " : (" << copy_value(ttype, prefix) << ");" << '\n';
+    indent(out) << "output.writeMapBegin(" << type_to_enum(map_type->get_key_type()) << ", "
+                << type_to_enum(map_type->get_val_type()) << ", " << map << ".size);" << '\n';
+    indent(out) << map << ".forEach(function(" << value << ", " << key << ") {" << '\n';
+    indent_up();
+    generate_serialize_map_element(out, map_type, key, value);
+    indent_down();
+    indent(out) << "});" << '\n';
+    indent(out) << "output.writeMapEnd();" << '\n';
+    return;
+  }
+
   if (ttype->is_map()) {
     indent(out) << "output.writeMapBegin(" << type_to_enum(((t_map*)ttype)->get_key_type()) << ", "
                 << type_to_enum(((t_map*)ttype)->get_val_type()) << ", "
@@ -2897,14 +2979,11 @@ string t_js_generator::declare_field(t_field* tfield, bool init, bool obj) {
  */
 string t_js_generator::function_signature(t_function* tfunction,
                                           string prefix,
-                                          bool include_callback) {
-
+                                          bool include_callback,
+                                          const std::string& callback_name) {
   string str;
-
   str = prefix + tfunction->get_name() + " = function(";
-
-  str += argument_list(tfunction->get_arglist(), include_callback);
-
+  str += argument_list(tfunction->get_arglist(), include_callback, callback_name);
   str += ")";
   return str;
 }
@@ -2912,9 +2991,10 @@ string t_js_generator::function_signature(t_function* tfunction,
 /**
  * Renders a field list
  */
-string t_js_generator::argument_list(t_struct* tstruct, bool include_callback) {
+string t_js_generator::argument_list(t_struct* tstruct,
+                                     bool include_callback,
+                                     const std::string& callback_name) {
   string result = "";
-
   const vector<t_field*>& fields = tstruct->get_members();
   vector<t_field*>::const_iterator f_iter;
   bool first = true;
@@ -2931,7 +3011,7 @@ string t_js_generator::argument_list(t_struct* tstruct, bool include_callback) {
     if (!fields.empty()) {
       result += ", ";
     }
-    result += "callback";
+    result += callback_name;
   }
 
   return result;
@@ -2987,7 +3067,7 @@ string t_js_generator::type_to_enum(t_type* type) {
  * @param t_type Type to convert to TypeScript
  * @return String TypeScript type
  */
-string t_js_generator::ts_get_type(t_type* type) {
+string t_js_generator::ts_get_type(t_type* type, bool input) {
   std::string ts_type;
 
   type = get_true_type(type);
@@ -3053,25 +3133,36 @@ string t_js_generator::ts_get_type(t_type* type) {
       etype = ((t_set*)type)->get_elem_type();
     }
 
-    ts_type = ts_get_type(etype) + "[]";
+    const string element = ts_get_type(etype, input);
+    ts_type = input && !gen_object_maps_ ? "(" + element + ")[]" : element + "[]";
   } else if (type->is_map()) {
-    string ktype = ts_get_type(((t_map*)type)->get_key_type());
-    string vtype = ts_get_type(((t_map*)type)->get_val_type());
+    if (gen_object_maps_) {
+      string ktype = ts_get_type(((t_map*)type)->get_key_type());
+      string vtype = ts_get_type(((t_map*)type)->get_val_type());
 
 
-    if (ktype == "number" || ktype == "string" ) {
-      ts_type = "{ [k: " + ktype + "]: " + vtype + "; }";
-    } else if (ktype == "bigint") {
-      // TS index signatures only support string / number / symbol — JS
-      // coerces object keys to strings at runtime, so a `map<i64, …>` is
-      // really a string-keyed object even in bigint mode.
-      ts_type = "{ [k: string /*bigint*/]: " + vtype + "; }";
-    } else if ((((t_map*)type)->get_key_type())->is_enum()) {
-      // Not yet supported (enum map): https://github.com/Microsoft/TypeScript/pull/2652
-      //ts_type = "{ [k: " + ktype + "]: " + vtype + "; }";
-      ts_type = "{ [k: number /*" + ktype + "*/]: " + vtype + "; }";
+      if (ktype == "number" || ktype == "string" ) {
+        ts_type = "{ [k: " + ktype + "]: " + vtype + "; }";
+      } else if (ktype == "bigint") {
+        // TS index signatures only support string / number / symbol — JS
+        // coerces object keys to strings at runtime, so a `map<i64, …>` is
+        // really a string-keyed object even in bigint mode.
+        ts_type = "{ [k: string /*bigint*/]: " + vtype + "; }";
+      } else if ((((t_map*)type)->get_key_type())->is_enum()) {
+        // Not yet supported (enum map): https://github.com/Microsoft/TypeScript/pull/2652
+        //ts_type = "{ [k: " + ktype + "]: " + vtype + "; }";
+        ts_type = "{ [k: number /*" + ktype + "*/]: " + vtype + "; }";
+      } else {
+        ts_type = "any";
+      }
     } else {
-      ts_type = "any";
+      auto* map_type = static_cast<t_map*>(type);
+      auto* key_type = get_true_type(map_type->get_key_type());
+      const string value_type = ts_get_type(map_type->get_val_type(), input);
+      ts_type = "globalThis.Map<" + ts_get_type(key_type) + ", " + value_type + ">";
+      if (input && (key_type->is_base_type() || key_type->is_enum())) {
+        ts_type += " | { [k: string]: " + value_type + "; }";
+      }
     }
   }
 
@@ -3085,7 +3176,9 @@ string t_js_generator::ts_get_type(t_type* type) {
  * @param bool in-/exclude the callback argument
  * @return String of rendered function definition
  */
-std::string t_js_generator::ts_function_signature(t_function* tfunction, bool include_callback) {
+std::string t_js_generator::ts_function_signature(t_function* tfunction,
+                                                  bool include_callback,
+                                                  const std::string& callback_name) {
   string str;
   const vector<t_field*>& fields = tfunction->get_arglist()->get_members();
   vector<t_field*>::const_iterator f_iter;
@@ -3101,7 +3194,7 @@ std::string t_js_generator::ts_function_signature(t_function* tfunction, bool in
     string optional = has_written_optional ? "?" : original_optional;
     has_written_optional = has_written_optional || optional.size() > 0;
 
-    str += (*f_iter)->get_name() + optional + ": " + ts_get_type((*f_iter)->get_type());
+    str += (*f_iter)->get_name() + optional + ": " + ts_get_type((*f_iter)->get_type(), true);
 
     if (f_iter + 1 != fields.end() || (include_callback && fields.size() > 0)) {
       str += ", ";
@@ -3124,12 +3217,12 @@ std::string t_js_generator::ts_function_signature(t_function* tfunction, bool in
         }
       }
       if (exception_types == "") {
-        str += "callback: (error: void, response: " + ts_get_type(tfunction->get_returntype()) + ")=>void): ";
+        str += callback_name + ": (error: void, response: " + ts_get_type(tfunction->get_returntype()) + ")=>void): ";
       } else {
-        str += "callback: (error: " + exception_types + ", response: " + ts_get_type(tfunction->get_returntype()) + ")=>void): ";
+        str += callback_name + ": (error: " + exception_types + ", response: " + ts_get_type(tfunction->get_returntype()) + ")=>void): ";
       }
     } else {
-      str += "callback: (data: " + ts_get_type(tfunction->get_returntype()) + ")=>void): ";
+      str += callback_name + ": (data: " + ts_get_type(tfunction->get_returntype()) + ")=>void): ";
     }
 
     if (gen_jquery_) {
@@ -3284,6 +3377,8 @@ THRIFT_REGISTER_GENERATOR(js,
                           "Javascript",
                           "    jquery:          Generate jQuery compatible code.\n"
                           "    node:            Generate node.js compatible code.\n"
+                          "    object_maps:     Emit Apache-style plain objects instead of Vality Maps.\n"
+                          "    runtime_package: (node.js) Name of a thrift runtime package to require in generated code.\n"
                           "    ts:              Generate TypeScript definition files.\n"
                           "    with_ns:         Create global namespace objects when using node.js\n"
                           "    es6:             Create ES6 code with Promises\n"
