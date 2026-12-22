@@ -112,4 +112,3 @@ new_reader(Filename) ->
     {ok, IODevice} -> new(IODevice, [{should_close, true}, {mode, read}]);
     Error -> Error
   end.
-

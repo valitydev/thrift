@@ -27,6 +27,14 @@ as of 0.9.2 struct and function naming conventions have changed. to retain the
 old naming conventions (for backwards compatibility) use the compiler option
 `legacynames`
 
+## Installation alongside Apache Thrift
+
+The `erlang` generator uses the Vality runtime and the `erl` generator uses
+Apache's runtime. Both runtimes expose the OTP application `thrift` and the
+same module names, so they cannot share an Erlang code path. `make install`
+puts the Vality copy in the `vality/` subdirectory of the Erlang library root.
+Set `ERL_LIBS` to that subdirectory when using Vality's generated modules.
+
 ## Example ##
 
 Example session using thrift_client:

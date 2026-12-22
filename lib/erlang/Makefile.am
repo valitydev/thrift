@@ -18,16 +18,18 @@
 #
 
 THRIFT = ../../compiler/cpp/thrift
+# The runtimes share an OTP application and module names. Keep them on different code paths.
+vality_erlang_appdir = $(dir $(ERLANG_INSTALL_LIB_DIR_thrift))vality/$(notdir $(ERLANG_INSTALL_LIB_DIR_thrift))
 THRIFT_FILES = $(wildcard test/*.thrift) \
-		  ../../test/NameConflictTest.thrift \
+		  ../../test/v0.16/NameConflictTest.thrift \
 		  ../../test/DoubleConstantsTest.thrift \
-		  ../../test/ThriftTest.thrift \
+		  ../../test/v0.16/ThriftTest.thrift \
 		  ../../test/Recursive.thrift
 
 ERL_FLAG = erlang
 
 .generated: $(THRIFT) $(THRIFT_FILES)
-	for f in $(THRIFT_FILES) ; do \
+	set -e; for f in $(THRIFT_FILES) ; do \
 		$(THRIFT) --gen $(ERL_FLAG) -o test $$f ; \
 	done
 	touch .generated
@@ -39,16 +41,13 @@ check: .generated
 	$(REBAR) eunit
 
 install: all
-	mkdir -p $(DESTDIR)$(ERLANG_INSTALL_LIB_DIR_thrift) ; \
-	mkdir -p $(DESTDIR)$(ERLANG_INSTALL_LIB_DIR_thrift)/ebin ; \
-	mkdir -p $(DESTDIR)$(ERLANG_INSTALL_LIB_DIR_thrift)/include ; \
-	mkdir -p $(DESTDIR)$(ERLANG_INSTALL_LIB_DIR_thrift)/src ; \
-	for p in ebin/*.app* ebin/*.beam include/*.hrl src/*.erl ; \
-		do $(INSTALL) $$p $(DESTDIR)$(ERLANG_INSTALL_LIB_DIR_thrift)/$$p ; \
-	done
+	mkdir -p "$(DESTDIR)$(vality_erlang_appdir)/ebin" "$(DESTDIR)$(vality_erlang_appdir)/include" "$(DESTDIR)$(vality_erlang_appdir)/src"
+	$(INSTALL_DATA) _build/default/lib/thrift/ebin/*.app _build/default/lib/thrift/ebin/*.beam "$(DESTDIR)$(vality_erlang_appdir)/ebin/"
+	$(INSTALL_DATA) include/*.hrl "$(DESTDIR)$(vality_erlang_appdir)/include/"
+	$(INSTALL_DATA) src/*.erl "$(DESTDIR)$(vality_erlang_appdir)/src/"
 
 uninstall:
-	$(RM) -rf $(DESTDIR)$(ERLANG_INSTALL_LIB_DIR_thrift)
+	$(RM) -rf "$(DESTDIR)$(vality_erlang_appdir)"
 
 clean-local:
 	$(REBAR) clean
@@ -63,8 +62,7 @@ dist-hook:
 	$(RM)    $(distdir)/.generated
 	$(RM) -r $(distdir)/.rebar/
 	$(RM) -r $(distdir)/_build/
-	$(RM) -r $(distdir)/test/gen-erl/
-	$(RM)    $(distdir)/$(THRIFT_OMIT_FILE)
+	$(RM) -r $(distdir)/test/gen-erlang/
 
 
 EXTRA_DIST = \

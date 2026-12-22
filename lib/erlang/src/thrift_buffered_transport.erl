@@ -95,4 +95,3 @@ new_transport_factory(WrapFactory) ->
     new(Wrapped)
   end,
   {ok, F}.
-

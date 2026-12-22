@@ -80,4 +80,3 @@ flush(State = #t_membuffer{}) ->
 
 close(State = #t_membuffer{buffer = Buf}) ->
   {State, {ok, Buf}}.
-

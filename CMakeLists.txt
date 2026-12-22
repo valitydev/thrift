@@ -25,17 +25,20 @@ endif()
 if(POLICY CMP0074)
   cmake_policy(SET CMP0074 NEW)  # find_package behavior added in cmake 3.12
 endif()
+if(POLICY CMP0144)
+  cmake_policy(SET CMP0144 NEW)  # upper-case <PACKAGENAME>_ROOT variables, added in cmake 3.27
+endif()
 
 # PACKAGE_VERSION is used by cpack scripts currently
 # Both thrift_VERSION and PACKAGE_VERSION should be the same for now
-set(thrift_VERSION "0.20.1")
+set(thrift_VERSION "0.25.0")
 set(PACKAGE_VERSION ${thrift_VERSION})
 
 project("thrift" VERSION ${PACKAGE_VERSION})
 message(STATUS "Configuring ${CMAKE_PROJECT_NAME} ${thrift_VERSION}")
 
 
-set(CMAKE_MODULE_PATH "${CMAKE_MODULE_PATH}" "${CMAKE_CURRENT_SOURCE_DIR}/build/cmake")
+list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/build/cmake")
 
 # Some default settings
 include(DefineCMakeDefaults)
@@ -82,6 +85,10 @@ if(BUILD_COMPILER)
 elseif(EXISTS ${THRIFT_COMPILER})
     add_executable(thrift-compiler IMPORTED)
     set_property(TARGET thrift-compiler PROPERTY IMPORTED_LOCATION ${THRIFT_COMPILER})
+endif()
+
+if(BUILD_TESTING AND TARGET thrift-compiler)
+    add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/test/audit)
 endif()
 
 if(BUILD_CPP)

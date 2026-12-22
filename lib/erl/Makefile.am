@@ -48,16 +48,13 @@ check: .generated
 	$(REBAR) eunit
 
 install: all
-	mkdir -p $(DESTDIR)$(ERLANG_INSTALL_LIB_DIR_thrift) ; \
-	mkdir -p $(DESTDIR)$(ERLANG_INSTALL_LIB_DIR_thrift)/ebin ; \
-	mkdir -p $(DESTDIR)$(ERLANG_INSTALL_LIB_DIR_thrift)/include ; \
-	mkdir -p $(DESTDIR)$(ERLANG_INSTALL_LIB_DIR_thrift)/src ; \
-	for p in ebin/*.app* ebin/*.beam include/*.hrl src/*.erl ; \
-		do $(INSTALL) $$p $(DESTDIR)$(ERLANG_INSTALL_LIB_DIR_thrift)/$$p ; \
-	done
+	mkdir -p "$(DESTDIR)$(ERLANG_INSTALL_LIB_DIR_thrift)/ebin" "$(DESTDIR)$(ERLANG_INSTALL_LIB_DIR_thrift)/include" "$(DESTDIR)$(ERLANG_INSTALL_LIB_DIR_thrift)/src"
+	$(INSTALL_DATA) _build/default/lib/thrift/ebin/*.app _build/default/lib/thrift/ebin/*.beam "$(DESTDIR)$(ERLANG_INSTALL_LIB_DIR_thrift)/ebin/"
+	$(INSTALL_DATA) include/*.hrl "$(DESTDIR)$(ERLANG_INSTALL_LIB_DIR_thrift)/include/"
+	$(INSTALL_DATA) src/*.erl "$(DESTDIR)$(ERLANG_INSTALL_LIB_DIR_thrift)/src/"
 
 uninstall:
-	$(RM) -rf $(DESTDIR)$(ERLANG_INSTALL_LIB_DIR_thrift)
+	$(RM) -rf "$(DESTDIR)$(ERLANG_INSTALL_LIB_DIR_thrift)"
 
 clean-local:
 	$(REBAR) clean
@@ -77,6 +74,9 @@ dist-hook:
 	$(RM) -r $(distdir)/ebin/
 	$(RM) -r $(distdir)/test/gen-erl/
 	$(RM)    $(distdir)/$(THRIFT_OMIT_FILE)
+
+distdir:
+	$(MAKE) $(AM_MAKEFLAGS) distdir-am
 
 EXTRA_DIST = \
 	include \

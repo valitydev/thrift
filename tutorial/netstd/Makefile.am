@@ -31,12 +31,21 @@ clean-local:
 	$(RM) -r Interfaces/bin
 	$(RM) -r Interfaces/obj
 
+distdir:
+	$(MAKE) $(AM_MAKEFLAGS) distdir-am
+
+# The projects ship as whole directories; strip the generated code and build
+# output a built tree leaves behind, keeping the tracked project scaffolding.
+dist-hook:
+	rm -rf $(distdir)/Interfaces/shared $(distdir)/Interfaces/tutorial
+	find $(distdir) -type d \( -name bin -o -name obj \) -prune -exec rm -rf {} +
+
 EXTRA_DIST = \
 	Client \
 	Interfaces \
 	README.md \
 	Server \
-	Tutorial.sln \
+	Tutorial.slnx \
 	build.cmd \
 	build.sh
 			 

@@ -16,6 +16,7 @@ import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Map;
+import org.apache.thrift.TBaseProcessor;
 import org.apache.thrift.TProcessor;
 import org.apache.thrift.protocol.TProtocol;
 import org.apache.thrift.protocol.TProtocolFactory;
@@ -121,7 +122,7 @@ public class TServlet extends HttpServlet {
       TProtocol inProtocol = inProtocolFactory.getProtocol(transport);
       TProtocol outProtocol = outProtocolFactory.getProtocol(transport);
 
-      processor.process(inProtocol, outProtocol);
+      TBaseProcessor.processWithWoodyErrors(processor, inProtocol, outProtocol);
     } catch (Throwable te) {
       ContextUtils.setCallError(traceData.getServiceSpan(), te);
     } finally {

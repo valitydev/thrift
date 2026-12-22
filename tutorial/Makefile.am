@@ -86,10 +86,6 @@ if WITH_PHP
 SUBDIRS += php
 endif
 
-if WITH_SWIFT
-SUBDIRS += swift
-endif
-
 #
 # generate html for tutorial.thrift
 #
@@ -100,6 +96,9 @@ clean-local:
 	rm -rf $(top_srcdir)/tutorial/gen-html
 
 endif
+
+distdir:
+	$(MAKE) $(AM_MAKEFLAGS) distdir-am
 
 # Any folders or files not listed above being added to SUBDIR need to be placed here in
 # EXTRA_DIST to be included in the release

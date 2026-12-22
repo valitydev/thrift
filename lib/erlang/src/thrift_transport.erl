@@ -123,4 +123,3 @@ flush(Transport = #t_transport{module = Module}) ->
 close(Transport = #t_transport{module = Module}) ->
   {NewState, Result} = Module:close(Transport#t_transport.state),
   {Transport#t_transport{state = NewState}, Result}.
-

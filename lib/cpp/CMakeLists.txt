@@ -31,6 +31,7 @@ endif()
 set(thriftcpp_SOURCES
    src/thrift/TApplicationException.cpp
    src/thrift/TOutput.cpp
+   src/thrift/TUuid.cpp
    src/thrift/async/TAsyncChannel.cpp
    src/thrift/async/TAsyncProtocolProcessor.cpp
    src/thrift/async/TConcurrentClientSyncInfo.h
@@ -176,6 +177,9 @@ if(WITH_LIBEVENT)
         target_link_libraries(thriftnb PUBLIC libevent::core libevent::extra)
     else()
         target_link_libraries(thriftnb PUBLIC ${LIBEVENT_LIBRARIES})
+    endif()
+    if(WIN32)
+        target_link_libraries(thriftnb PUBLIC iphlpapi)
     endif()
     ADD_PKGCONFIG_THRIFT(thrift-nb)
 endif()

@@ -40,7 +40,7 @@
 
 
 %% Create a transport attached to an already open log.
-%% If you'd like this transport to close the disk_log using disk_log:lclose()
+%% If you'd like this transport to close the disk_log using disk_log:close()
 %% when the transport is closed, pass a {close_on_close, true} tuple in the
 %% Opts list.
 new(LogName, Opts) when is_atom(LogName), is_list(Opts) ->
@@ -94,7 +94,7 @@ flush(This = #dl_transport{log = Log, sync_every = SE}) ->
 close(This = #dl_transport{close_on_close = false}) ->
     {This, ok};
 close(This = #dl_transport{log = Log}) ->
-    {This, disk_log:lclose(Log)}.
+    {This, disk_log:close(Log)}.
 
 
 %%%% FACTORY GENERATION %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

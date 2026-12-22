@@ -44,4 +44,3 @@ read(State, Data) -> thrift_membuffer_transport:read(State, Data).
 flush(State) -> thrift_membuffer_transport:flush(State).
 
 close(State) -> thrift_membuffer_transport:close(State).
-

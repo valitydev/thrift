@@ -19,16 +19,13 @@
 
 THRIFT = $(top_builddir)/compiler/cpp/thrift
 
-THRIFT_FILES = $(wildcard ../*.thrift)
+# Keep the cross-test schema compatible with other implementations without UUID support.
+THRIFT_FILES = ../v0.16/ThriftTest.thrift
 
 ERL_FLAG = erlang
 
-# make sure ThriftTest.thrift is generated last to prevent conflicts with other *.thrift files
-.generated: $(THRIFT_FILES)
-	for f in $(THRIFT_FILES) ; do \
-	  $(THRIFT) --gen $(ERL_FLAG) -o src $$f ; \
-	done ; \
-	$(THRIFT) --gen $(ERL_FLAG) -o src ../ThriftTest.thrift
+.generated: $(THRIFT) $(THRIFT_FILES)
+	$(THRIFT) --gen $(ERL_FLAG) -o src $(THRIFT_FILES)
 	touch .generated
 
 precross: .generated
@@ -38,3 +35,6 @@ clean:
 	rm -f .generated
 	rm -rf src/gen-erlang
 	$(REBAR) clean
+
+dist-hook:
+	$(RM) -r $(distdir)/.generated $(distdir)/_build/ $(distdir)/src/gen-erlang/

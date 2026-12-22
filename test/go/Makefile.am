@@ -27,11 +27,10 @@ THRIFTTEST = $(top_srcdir)/test/ThriftTest.thrift
 precross: bin/testclient bin/testserver
 
 ThriftTest.thrift: $(THRIFTTEST)
-	grep -v list.*map.*list.*map $(THRIFTTEST) > ThriftTest.thrift
+	cp $(THRIFTTEST) ThriftTest.thrift
 
 .PHONY: gopath
 
-# Thrift for GO has problems with complex map keys: THRIFT-2063
 gopath: $(THRIFT) ThriftTest.thrift
 	mkdir -p src/gen
 	$(THRIFTCMD) ThriftTest.thrift
@@ -59,6 +58,9 @@ check: gopath genmock
 
 genmock: gopath
 	sh genmock.sh
+
+distdir:
+	$(MAKE) $(AM_MAKEFLAGS) distdir-am
 
 EXTRA_DIST = \
 	src/bin \

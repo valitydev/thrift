@@ -23,20 +23,28 @@ THRIFT_GO_ARGS_BASE = thrift_import=github.com/apache/thrift/lib/go/thrift,packa
 
 THRIFTARGS = -out gopath/src/ --gen go:$(THRIFT_GO_ARGS_BASE)$(COMPILER_EXTRAFLAG)
 THRIFTTEST = $(top_srcdir)/test/ThriftTest.thrift
+RECURSIVE = $(top_srcdir)/test/Recursive.thrift
 
 THRIFTARGS_SKIP_REMOTE = -out gopath/src/ --gen go:skip_remote,$(THRIFT_GO_ARGS_BASE)$(COMPILER_EXTRAFLAG)
 
-# Thrift for GO has problems with complex map keys: THRIFT-2063
+THRIFTARGS_STRUCT_KEY_ENTRIES = -out gopath/src/ --gen go:struct_key_entries,$(THRIFT_GO_ARGS_BASE)$(COMPILER_EXTRAFLAG)
+
 gopath: $(THRIFT) $(THRIFTTEST) \
+				$(RECURSIVE) \
 				IncludesTest.thrift \
 				NamespacedTest.thrift \
+				NamespacedBaseTest.thrift \
 				MultiplexedProtocolTest.thrift \
 				OnewayTest.thrift \
 				OptionalFieldsTest.thrift \
 				RequiredFieldTest.thrift \
 				ServicesTest.thrift \
+				ContainerKeyTest.thrift \
+				StructKeyTest.thrift \
 				GoTagTest.thrift \
 				TypedefFieldTest.thrift \
+				TypedefStructTest.thrift \
+				TypedefIncludeTest.thrift \
 				RefAnnotationFieldsTest.thrift \
 				UnionDefaultValueTest.thrift \
 				UnionBinaryTest.thrift \
@@ -62,11 +70,16 @@ gopath: $(THRIFT) $(THRIFTTEST) \
 				ProcessorMiddlewareTest.thrift \
 				ClientMiddlewareExceptionTest.thrift \
 				ValidateTest.thrift \
-				ForwardType.thrift
+				ForwardType.thrift \
+				StringParseAllocationTest.thrift \
+				DocCommentTest.thrift
 	mkdir -p gopath/src
-	grep -v list.*map.*list.*map $(THRIFTTEST) | grep -v 'set<Insanity>' > ThriftTest.thrift
+	grep -v 'set<Insanity>' $(THRIFTTEST) > ThriftTest.thrift
+	$(THRIFT) $(THRIFTARGS) $(RECURSIVE)
 	$(THRIFT) $(THRIFTARGS) -r IncludesTest.thrift
 	$(THRIFT) $(THRIFTARGS) BinaryKeyTest.thrift
+	$(THRIFT) $(THRIFTARGS) ContainerKeyTest.thrift
+	$(THRIFT) $(THRIFTARGS_STRUCT_KEY_ENTRIES) StructKeyTest.thrift
 	$(THRIFT) $(THRIFTARGS) MultiplexedProtocolTest.thrift
 	$(THRIFT) $(THRIFTARGS) OnewayTest.thrift
 	$(THRIFT) $(THRIFTARGS) OptionalFieldsTest.thrift
@@ -74,6 +87,8 @@ gopath: $(THRIFT) $(THRIFTTEST) \
 	$(THRIFT) $(THRIFTARGS) ServicesTest.thrift
 	$(THRIFT) $(THRIFTARGS) GoTagTest.thrift
 	$(THRIFT) $(THRIFTARGS) TypedefFieldTest.thrift
+	$(THRIFT) $(THRIFTARGS) TypedefStructTest.thrift
+	$(THRIFT) $(THRIFTARGS) -r TypedefIncludeTest.thrift
 	$(THRIFT) $(THRIFTARGS) RefAnnotationFieldsTest.thrift
 	$(THRIFT) $(THRIFTARGS) UnionDefaultValueTest.thrift
 	$(THRIFT) $(THRIFTARGS) UnionBinaryTest.thrift
@@ -98,6 +113,8 @@ gopath: $(THRIFT) $(THRIFTTEST) \
 	$(THRIFT) $(THRIFTARGS) ClientMiddlewareExceptionTest.thrift
 	$(THRIFT) $(THRIFTARGS) ValidateTest.thrift
 	$(THRIFT) $(THRIFTARGS) ForwardType.thrift
+	$(THRIFT) $(THRIFTARGS) StringParseAllocationTest.thrift
+	$(THRIFT) $(THRIFTARGS) DocCommentTest.thrift
 	ln -nfs ../../tests gopath/src/tests
 	cp -r ./dontexportrwtest gopath/src
 	touch gopath
@@ -105,9 +122,17 @@ gopath: $(THRIFT) $(THRIFTTEST) \
 check: gopath
 	$(GO) build $(GOBUILDEXTRA) \
 				./gopath/src/includestest \
+				./gopath/src/includestest/test_service-remote \
+				./gopath/src/includestest/extended_service-remote \
+				./gopath/src/includestest/extended2_service-remote \
 				./gopath/src/binarykeytest \
+				./gopath/src/containerkeytest \
+				./gopath/src/structkeytest \
 				./gopath/src/servicestest \
 				./gopath/src/typedeffieldtest \
+				./gopath/src/typedefstructtest \
+				./gopath/src/typedefstructtest/alias_service-remote \
+				./gopath/src/typedefincludetest \
 				./gopath/src/refannotationfieldstest \
 				./gopath/src/errortest	\
 				./gopath/src/namestest \
@@ -134,6 +159,9 @@ clean-local:
 client: stubs
 	$(GO) run TestClient.go
 
+distdir:
+	$(MAKE) $(AM_MAKEFLAGS) distdir-am
+
 EXTRA_DIST = \
 	dontexportrwtest \
 	tests \
@@ -152,7 +180,9 @@ EXTRA_DIST = \
 	ConflictNamespaceTestF.thrift \
 	ConflictNamespaceTestSuperThing.thrift \
 	ConstOptionalField.thrift \
+	ContainerKeyTest.thrift \
 	ConstOptionalFieldImport.thrift \
+	DocCommentTest.thrift \
 	DontExportRWTest.thrift \
 	DuplicateImportsTest.thrift \
 	ErrorTest.thrift \
@@ -164,6 +194,7 @@ EXTRA_DIST = \
 	InitialismsTest.thrift \
 	MultiplexedProtocolTest.thrift \
 	NamespacedTest.thrift \
+	NamespacedBaseTest.thrift \
 	NamesTest.thrift \
 	OnewayTest.thrift \
 	OptionalFieldsTest.thrift \
@@ -171,7 +202,11 @@ EXTRA_DIST = \
 	RefAnnotationFieldsTest.thrift \
 	RequiredFieldTest.thrift \
 	ServicesTest.thrift \
+	StringParseAllocationTest.thrift \
+	StructKeyTest.thrift \
 	TypedefFieldTest.thrift \
+	TypedefIncludeTest.thrift \
+	TypedefStructTest.thrift \
 	UnionBinaryTest.thrift \
 	UnionDefaultValueTest.thrift \
 	ValidateTest.thrift

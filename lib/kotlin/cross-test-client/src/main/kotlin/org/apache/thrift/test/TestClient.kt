@@ -39,6 +39,7 @@ import org.apache.thrift.protocol.TProtocol
 import org.apache.thrift.protocol.TSimpleJSONProtocol
 import org.apache.thrift.transport.TNonblockingSocket
 import org.apache.thrift.transport.TNonblockingTransport
+import org.apache.thrift.transport.TSSLTransportFactory
 import org.apache.thrift.transport.TTransport
 import thrift.test.Insanity
 import thrift.test.Numberz
@@ -66,14 +67,14 @@ enum class ProtocolType(val key: String) {
     Json("json"),
     MultiJson("multij"),
     Compact("compact"),
-    MultiCompact("multic")
+    MultiCompact("multic"),
 }
 
 enum class TransportType(val key: String) {
     Buffered("buffered"),
     Framed("framed"),
     FastFramed("fastframed"),
-    Http("http")
+    Http("http"),
 }
 
 class TestClient : CliktCommand() {
@@ -103,15 +104,21 @@ class TestClient : CliktCommand() {
         when (protocolType) {
             ProtocolType.Binary,
             ProtocolType.Multi -> TBinaryProtocol(transport)
+
             ProtocolType.Compact,
             ProtocolType.MultiCompact -> TCompactProtocol(transport)
+
             ProtocolType.Json,
             ProtocolType.MultiJson -> TJSONProtocol(transport)
         }
 
     private fun createTransport(): TNonblockingTransport =
         when (transportType) {
-            TransportType.Framed -> TNonblockingSocket(host, port, socketTimeout)
+            TransportType.Framed ->
+                if (useSSL)
+                    TSSLTransportFactory.getNonblockingClientSocket(host, port, socketTimeout)
+                else TNonblockingSocket(host, port, socketTimeout)
+
             else ->
                 throw UnsupportedOperationException(
                     "only frame transport type is supported for now, got $transportType"
@@ -438,7 +445,7 @@ class TestClient : CliktCommand() {
 
     private suspend fun exceptionTest(
         testClient: ThriftTestClient,
-        returnCode: Int
+        returnCode: Int,
     ): Pair<Int, ThriftTestClient> {
         var client = testClient
         var code = returnCode
@@ -473,7 +480,7 @@ class TestClient : CliktCommand() {
 
     private suspend fun multiExceptionTest(
         testClient: ThriftTestClient,
-        returnCode: Int
+        returnCode: Int,
     ): Pair<Int, ThriftTestClient> {
         var client = testClient
         var code = returnCode

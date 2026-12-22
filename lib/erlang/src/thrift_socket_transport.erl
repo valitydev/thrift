@@ -173,4 +173,3 @@ new_transport_factory(Host, Port, Options) ->
       Error  -> Error
     end
   end}.
-

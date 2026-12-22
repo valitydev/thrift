@@ -60,3 +60,20 @@
 
 -define (MULTIPLEXED_SERVICE_SEPARATOR, ":").
 -define (MULTIPLEXED_ERROR_HANDLER_KEY, "error_handler").
+
+%% The largest message the binary and compact protocols will read.
+%% Override with {thrift, [{max_message_size, Bytes}]} or the
+%% max_message_size protocol/client option.
+-define(DEFAULT_MAX_MESSAGE_SIZE, (100 * 1024 * 1024)).
+
+%% The longest message name the binary and compact protocols will read.
+-define(MAX_MESSAGE_NAME_SIZE, 4096).
+
+%% How far thrift_protocol:read/2 and thrift_protocol:skip/2 will follow
+%% nesting: nesting that the peer, rather than the IDL, chose the shape of,
+%% and recursive types in an IDL.
+-define(DEFAULT_RECURSION_DEPTH, 64).
+
+%% The largest frame thrift_framed_transport will read.
+%% Override with {thrift, [{max_frame_size, Bytes}]}.
+-define(DEFAULT_MAX_FRAME_SIZE, 16384000).

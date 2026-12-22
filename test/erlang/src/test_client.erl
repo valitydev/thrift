@@ -51,12 +51,13 @@ parse_args([Head | Rest], Opts) ->
                 ssl:start(),
                 SslOptions =
                     {ssloptions, [
-                        {certfile, "../keys/client.crt"}
-                        ,{keyfile, "../keys/server.key"}
+                        {cacertfile, "../keys/CA.pem"},
+                        {certfile, "../keys/client.pem"},
+                        {keyfile, "../keys/client.key"}
                     ]},
                 Opts#options{client_opts = [{ssltransport, true} | [SslOptions | Opts#options.client_opts]]};
             "--protocol=" ++ Proto ->
-                Opts#options{client_opts = [{protocol, list_to_atom(Proto)}]};
+                Opts#options{client_opts = [{protocol, list_to_atom(Proto)} | Opts#options.client_opts]};
             _Else ->
                 erlang:error({bad_arg, Head})
         end,

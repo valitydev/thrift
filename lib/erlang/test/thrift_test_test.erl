@@ -27,7 +27,7 @@
 
 constant_test_() ->
   [
-    {"myNumberz equals 1", ?_assertEqual(1, ?MYNUMBERZ)}
+    {"myNumberz uses the enum atom", ?_assertEqual('ONE', ?MYNUMBERZ)}
   ].
 
 record_generation_test_() ->

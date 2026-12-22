@@ -36,7 +36,7 @@ func TestBasicValidator(t *testing.T) {
 	}
 	var ve *thrift.ValidationError
 	bt = validatetest.NewBasicTest()
-	bt.Bool1 = thrift.BoolPtr(false)
+	bt.Bool1 = new(false)
 	if err := bt.Validate(); err == nil {
 		t.Error("Expected vt.const error for Bool1")
 	} else if errors.As(err, &ve) {
@@ -50,7 +50,7 @@ func TestBasicValidator(t *testing.T) {
 		t.Errorf("Error cannot be unwrapped into *ValidationError: %v", err)
 	}
 	bt = validatetest.NewBasicTest()
-	bt.Byte1 = thrift.Int8Ptr(3)
+	bt.Byte1 = new(int8(3))
 	if err := bt.Validate(); err == nil {
 		t.Errorf("Expected vt.lt error for Byte1")
 	} else if errors.As(err, &ve) {
@@ -64,7 +64,7 @@ func TestBasicValidator(t *testing.T) {
 		t.Errorf("Error cannot be unwrapped into *ValidationError: %v", err)
 	}
 	bt = validatetest.NewBasicTest()
-	bt.Double1 = thrift.Float64Ptr(3.0)
+	bt.Double1 = new(3.0)
 	if err := bt.Validate(); err == nil {
 		t.Errorf("Expected vt.lt error for Double1")
 	} else if errors.As(err, &ve) {
@@ -78,7 +78,7 @@ func TestBasicValidator(t *testing.T) {
 		t.Errorf("Error cannot be unwrapped into *ValidationError: %v", err)
 	}
 	bt = validatetest.NewBasicTest()
-	bt.String1 = thrift.StringPtr("other string")
+	bt.String1 = new("other string")
 	if err := bt.Validate(); err == nil {
 		t.Errorf("Expected vt.const error for String1")
 	} else if errors.As(err, &ve) {
@@ -107,7 +107,7 @@ func TestBasicValidator(t *testing.T) {
 	}
 	bt = validatetest.NewBasicTest()
 	bt.Map1 = make(map[string]string)
-	for i := 0; i < 11; i++ {
+	for i := range 11 {
 		bt.Map1[strconv.Itoa(i)] = strconv.Itoa(i)
 	}
 	if err := bt.Validate(); err == nil {
@@ -149,7 +149,7 @@ func TestBasicValidator(t *testing.T) {
 		t.Errorf("Error cannot be unwrapped into *ValidationError: %v", err)
 	}
 	bt = validatetest.NewBasicTest()
-	for i := 0; i < 11; i++ {
+	for range 11 {
 		bt.Set1 = append(bt.Set1, "0")
 	}
 	if err := bt.Validate(); err == nil {
@@ -178,7 +178,7 @@ func TestBasicValidator(t *testing.T) {
 		t.Errorf("Error cannot be unwrapped into *ValidationError: %v", err)
 	}
 	bt = validatetest.NewBasicTest()
-	bt.Enum1 = (*validatetest.EnumFoo)(thrift.Int64Ptr(int64(validatetest.EnumFoo_e2)))
+	bt.Enum1 = (*validatetest.EnumFoo)(new(int64(validatetest.EnumFoo_e2)))
 	if err := bt.Validate(); err == nil {
 		t.Errorf("Expected vt.in error for Enum1")
 	} else if errors.As(err, &ve) {
@@ -191,6 +191,27 @@ func TestBasicValidator(t *testing.T) {
 	} else {
 		t.Errorf("Error cannot be unwrapped into *ValidationError: %v", err)
 	}
+
+	t.Run("pattern-valid", func(t *testing.T) {
+		bt = validatetest.NewBasicTest()
+		bt.StringPattern = new("abcd")
+		if err := bt.Validate(); err != nil {
+			t.Errorf("Expected no error for StringPattern, but got %v", err)
+		}
+	})
+
+	t.Run("pattern-invalid", func(t *testing.T) {
+		bt = validatetest.NewBasicTest()
+		bt.StringPattern = new("1234")
+		err := bt.Validate()
+		if err == nil {
+			t.Error("Expected error for StringPattern, but got none")
+			return
+		}
+		if errors.As(err, &ve) && ve.Field() != "StringPattern" {
+			t.Errorf("Expected field StringPattern, but got %v", ve.Field())
+		}
+	})
 }
 
 func TestFieldReference(t *testing.T) {
@@ -272,7 +293,7 @@ func TestFieldReference(t *testing.T) {
 	frt = validatetest.NewFieldReferenceTest()
 	frt.MaxSize = 8
 	frt.Map0 = make(map[string]string)
-	for i := 0; i < 9; i++ {
+	for i := range 9 {
 		frt.Map0[strconv.Itoa(i)] = strconv.Itoa(i)
 	}
 	if err := frt.Validate(); err == nil {
@@ -289,7 +310,7 @@ func TestFieldReference(t *testing.T) {
 	}
 	frt = validatetest.NewFieldReferenceTest()
 	frt.MaxSize = 8
-	for i := 0; i < 9; i++ {
+	for range 9 {
 		frt.List0 = append(frt.List0, "0")
 	}
 	if err := frt.Validate(); err == nil {
@@ -306,7 +327,7 @@ func TestFieldReference(t *testing.T) {
 	}
 	frt = validatetest.NewFieldReferenceTest()
 	frt.MaxSize = 8
-	for i := 0; i < 9; i++ {
+	for range 9 {
 		frt.Set0 = append(frt.Set0, "0")
 	}
 	if err := frt.Validate(); err == nil {
@@ -321,6 +342,27 @@ func TestFieldReference(t *testing.T) {
 	} else {
 		t.Errorf("Error cannot be unwrapped into *ValidationError: %v", err)
 	}
+
+	t.Run("pattern-valid", func(t *testing.T) {
+		frt = validatetest.NewFieldReferenceTest()
+		frt.StringPattern = new("abcd")
+		if err := frt.Validate(); err != nil {
+			t.Errorf("Expected no error for StringPattern, but got %v", err)
+		}
+	})
+
+	t.Run("pattern-invalid", func(t *testing.T) {
+		frt = validatetest.NewFieldReferenceTest()
+		frt.StringPattern = new("1234")
+		err := frt.Validate()
+		if err == nil {
+			t.Error("Expected error for StringPattern, but got none")
+			return
+		}
+		if errors.As(err, &ve) && ve.Field() != "StringPattern" {
+			t.Errorf("Expected field StringPattern, but got %v", ve.Field())
+		}
+	})
 }
 
 func TestValidationFunction(t *testing.T) {
@@ -328,12 +370,11 @@ func TestValidationFunction(t *testing.T) {
 	if err := vft.Validate(); err != nil {
 		t.Error(err)
 	}
-	var ve *thrift.ValidationError
 	vft = validatetest.NewValidationFunctionTest()
 	vft.StringFoo = "some string"
 	if err := vft.Validate(); err == nil {
 		t.Errorf("Expected vt.in error for StringLength")
-	} else if errors.As(err, &ve) {
+	} else if ve, ok := errors.AsType[*thrift.ValidationError](err); ok {
 		if ve.Check() != "vt.in" {
 			t.Errorf("Expected vt.in check error, but got %v", ve.Check())
 		}
@@ -482,7 +523,7 @@ func TestAnnotationCompatibleTest(t *testing.T) {
 	if err != nil {
 		t.Error(err)
 	}
-	jsonMap := make(map[string]interface{})
+	jsonMap := make(map[string]any)
 	if err = json.Unmarshal(b, &jsonMap); err != nil {
 		t.Error(err)
 	}
