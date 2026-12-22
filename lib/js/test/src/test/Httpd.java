@@ -69,7 +69,7 @@ import org.apache.thrift.protocol.TJSONProtocol;
 import org.apache.thrift.protocol.TProtocol;
 import org.apache.thrift.transport.TMemoryBuffer;
 
-import thrift.test.ThriftTest;
+import thrift.test.ThriftTestSrv;
 import org.apache.thrift.server.ServerTestBase.TestHandler;
 
 import eu.medsea.mimeutil.detector.ExtensionMimeDetector;
@@ -218,7 +218,7 @@ public class Httpd {
                 TMemoryBuffer outbuffer = new TMemoryBuffer(100);           
                 TProtocol outprotocol   = new TJSONProtocol(outbuffer);
                 
-                TProcessor processor = new ThriftTest.Processor(new TestHandler());      
+                TProcessor processor = new ThriftTestSrv.Processor(new TestHandler());
                 processor.process(inprotocol, outprotocol);
                 
                 byte[] output = new byte[outbuffer.length()];

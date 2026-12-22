@@ -19,6 +19,11 @@
 
 package org.apache.thrift.transport;
 
+import dev.vality.woody.api.interceptor.CommonInterceptor;
+import dev.vality.woody.api.interceptor.EmptyCommonInterceptor;
+import dev.vality.woody.api.trace.ContextUtils;
+import dev.vality.woody.api.trace.TraceData;
+import dev.vality.woody.api.trace.context.TraceContext;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -27,10 +32,14 @@ import java.net.URL;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import org.apache.hc.client5.http.classic.HttpClient;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.core5.http.ClassicHttpResponse;
+import org.apache.hc.core5.http.HttpException;
 import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.http.io.entity.ByteArrayEntity;
 import org.apache.hc.core5.util.Timeout;
@@ -76,6 +85,8 @@ public class THttpClient extends TEndpointTransport {
 
   private final HttpClient client;
 
+  private final CommonInterceptor interceptor;
+
   private static final Map<String, String> DEFAULT_HEADERS =
       Collections.unmodifiableMap(getDefaultHeaders());
 
@@ -83,24 +94,33 @@ public class THttpClient extends TEndpointTransport {
 
     private final String url;
     private final HttpClient client;
+    private final CommonInterceptor interceptor;
 
     public Factory(String url) {
-      this.url = url;
-      this.client = null;
+      this(url, (HttpClient) null);
+    }
+
+    public Factory(String url, CommonInterceptor interceptor) {
+      this(url, null, interceptor);
     }
 
     public Factory(String url, HttpClient client) {
+      this(url, client, null);
+    }
+
+    public Factory(String url, HttpClient client, CommonInterceptor interceptor) {
       this.url = url;
       this.client = client;
+      this.interceptor = interceptor;
     }
 
     @Override
     public TTransport getTransport(TTransport trans) {
       try {
         if (null != client) {
-          return new THttpClient(trans.getConfiguration(), url, client);
+          return new THttpClient(trans.getConfiguration(), url, client, interceptor);
         } else {
-          return new THttpClient(trans.getConfiguration(), url);
+          return new THttpClient(trans.getConfiguration(), url, interceptor);
         }
       } catch (TTransportException tte) {
         return null;
@@ -114,17 +134,36 @@ public class THttpClient extends TEndpointTransport {
       url_ = new URL(url);
       this.client = null;
       this.host = null;
+      this.interceptor = new EmptyCommonInterceptor();
+    } catch (IOException iox) {
+      throw new TTransportException(iox);
+    }
+  }
+
+  public THttpClient(TConfiguration config, String url, CommonInterceptor interceptor)
+      throws TTransportException {
+    super(config);
+    try {
+      url_ = new URL(url);
+      this.client = null;
+      this.host = null;
+      this.interceptor = interceptor == null ? new EmptyCommonInterceptor() : interceptor;
     } catch (IOException iox) {
       throw new TTransportException(iox);
     }
   }
 
   public THttpClient(String url) throws TTransportException {
+    this(url, (CommonInterceptor) null);
+  }
+
+  public THttpClient(String url, CommonInterceptor interceptor) throws TTransportException {
     super(new TConfiguration());
     try {
       url_ = new URL(url);
       this.client = null;
       this.host = null;
+      this.interceptor = interceptor == null ? new EmptyCommonInterceptor() : interceptor;
     } catch (IOException iox) {
       throw new TTransportException(iox);
     }
@@ -141,12 +180,36 @@ public class THttpClient extends TEndpointTransport {
               url_.getProtocol(),
               url_.getHost(),
               -1 == url_.getPort() ? url_.getDefaultPort() : url_.getPort());
+      this.interceptor = new EmptyCommonInterceptor();
+    } catch (IOException iox) {
+      throw new TTransportException(iox);
+    }
+  }
+
+  public THttpClient(
+      TConfiguration config, String url, HttpClient client, CommonInterceptor interceptor)
+      throws TTransportException {
+    super(config);
+    try {
+      url_ = new URL(url);
+      this.client = client;
+      this.host =
+          new HttpHost(
+              url_.getProtocol(),
+              url_.getHost(),
+              -1 == url_.getPort() ? url_.getDefaultPort() : url_.getPort());
+      this.interceptor = interceptor == null ? new EmptyCommonInterceptor() : interceptor;
     } catch (IOException iox) {
       throw new TTransportException(iox);
     }
   }
 
   public THttpClient(String url, HttpClient client) throws TTransportException {
+    this(url, client, null);
+  }
+
+  public THttpClient(String url, HttpClient client, CommonInterceptor interceptor)
+      throws TTransportException {
     super(new TConfiguration());
     try {
       url_ = new URL(url);
@@ -156,6 +219,7 @@ public class THttpClient extends TEndpointTransport {
               url_.getProtocol(),
               url_.getHost(),
               -1 == url_.getPort() ? url_.getDefaultPort() : url_.getPort());
+      this.interceptor = interceptor == null ? new EmptyCommonInterceptor() : interceptor;
     } catch (IOException iox) {
       throw new TTransportException(iox);
     }
@@ -185,6 +249,10 @@ public class THttpClient extends TEndpointTransport {
       customHeaders_ = new HashMap<>();
     }
     customHeaders_.put(key, value);
+  }
+
+  public HttpClient getHttpClient() {
+    return client;
   }
 
   @Override
@@ -240,6 +308,13 @@ public class THttpClient extends TEndpointTransport {
               .setConnectionRequestTimeout(Timeout.ofMilliseconds(connectTimeout_))
               .build();
     }
+
+    if (readTimeout_ > 0) {
+      requestConfig =
+              RequestConfig.copy(requestConfig)
+                      .setResponseTimeout(Timeout.ofMilliseconds(readTimeout_))
+                      .build();
+    }
     return requestConfig;
   }
 
@@ -262,6 +337,34 @@ public class THttpClient extends TEndpointTransport {
     return headers;
   }
 
+  private void setMainHeaders(BiConsumer<String, String> hSetter) {
+    hSetter.accept("Content-Type", "application/x-thrift");
+    hSetter.accept("Accept", "application/x-thrift");
+    hSetter.accept("User-Agent", "Java/THttpClient/HC");
+  }
+
+  private void setCustomHeaders(BiConsumer<String, String> hSetter) {
+    if (null != customHeaders_) {
+      for (Map.Entry<String, String> header : customHeaders_.entrySet()) {
+        hSetter.accept(header.getKey(), header.getValue());
+      }
+    }
+  }
+
+  private void intercept(BooleanSupplier interception, String errMsg) throws TTransportException {
+    if (!interception.getAsBoolean()) {
+      Throwable reqErr =
+          ContextUtils.getInterceptionError(TraceContext.getCurrentTraceData().getClientSpan());
+      if (reqErr != null) {
+        if (reqErr instanceof RuntimeException) {
+          throw (RuntimeException) reqErr;
+        } else {
+          throw new TTransportException(errMsg, reqErr);
+        }
+      }
+    }
+  }
+
   private void flushUsingHttpClient() throws TTransportException {
     if (null == this.client) {
       throw new TTransportException("Null HttpClient, aborting.");
@@ -279,12 +382,20 @@ public class THttpClient extends TEndpointTransport {
       if (null != customHeaders_) {
         customHeaders_.forEach(post::addHeader);
       }
+      TraceData traceData = TraceContext.getCurrentTraceData();
+      intercept(
+          () -> interceptor.interceptRequest(traceData, post, this.url_),
+          "Request interception error");
       post.setEntity(new ByteArrayEntity(data, null));
-      inputStream_ = client.execute(this.host, post, new THttpClientResponseHandler());
-    } catch (IOException ioe) {
+      try (ClassicHttpResponse response = this.client.executeOpen(this.host, post, null)) {
+        intercept(
+            () -> interceptor.interceptResponse(traceData, response), "Response interception error");
+        inputStream_ = new THttpClientResponseHandler().handleResponse(response);
+      }
+    } catch (HttpException | IOException ex) {
       // Abort method so the connection gets released back to the connection manager
       post.abort();
-      throw new TTransportException(ioe);
+      throw new TTransportException(ex);
     } finally {
       resetConsumedMessageSize(-1);
     }
@@ -315,24 +426,28 @@ public class THttpClient extends TEndpointTransport {
 
       // Make the request
       connection.setRequestMethod("POST");
-      connection.setRequestProperty("Content-Type", "application/x-thrift");
-      connection.setRequestProperty("Accept", "application/x-thrift");
-      connection.setRequestProperty("User-Agent", "Java/THttpClient");
-      if (customHeaders_ != null) {
-        for (Map.Entry<String, String> header : customHeaders_.entrySet()) {
-          connection.setRequestProperty(header.getKey(), header.getValue());
-        }
-      }
+      setMainHeaders((key, val) -> connection.setRequestProperty(key, val));
+
+      setCustomHeaders((key, val) -> connection.setRequestProperty(key, val));
+
+      TraceData traceData = TraceContext.getCurrentTraceData();
+
+      intercept(
+          () -> interceptor.interceptRequest(traceData, connection, url_),
+          "Request interception error");
+
       connection.setDoOutput(true);
       connection.connect();
       connection.getOutputStream().write(data);
+
+      intercept(
+          () -> interceptor.interceptResponse(traceData, connection),
+          "Response interception error");
 
       int responseCode = connection.getResponseCode();
       if (responseCode != HttpURLConnection.HTTP_OK) {
         throw new TTransportException("HTTP Response code: " + responseCode);
       }
-
-      // Read the responses
       inputStream_ = connection.getInputStream();
 
     } catch (IOException iox) {

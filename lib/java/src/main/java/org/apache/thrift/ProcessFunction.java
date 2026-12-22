@@ -1,5 +1,9 @@
 package org.apache.thrift;
 
+import static dev.vality.woody.api.trace.context.TraceContext.getCurrentTraceData;
+
+import dev.vality.woody.api.event.CallType;
+import dev.vality.woody.api.trace.MetadataProperties;
 import org.apache.thrift.protocol.TMessage;
 import org.apache.thrift.protocol.TMessageType;
 import org.apache.thrift.protocol.TProtocol;
@@ -19,6 +23,10 @@ public abstract class ProcessFunction<I, T extends TBase, A extends TBase> {
 
   public final void process(int seqid, TProtocol iprot, TProtocol oprot, I iface)
       throws TException {
+    getCurrentTraceData()
+        .getServiceSpan()
+        .getMetadata()
+        .putValue(MetadataProperties.CALL_TYPE, isOneway() ? CallType.CAST : CallType.CALL);
     T args = getEmptyArgsInstance();
     try {
       args.read(iprot);
@@ -43,11 +51,17 @@ public abstract class ProcessFunction<I, T extends TBase, A extends TBase> {
       throw ex;
     } catch (TApplicationException ex) {
       LOGGER.error("Internal application error processing " + getMethodName(), ex);
+      if (TBaseProcessor.propagatesWoodyErrors()) {
+        throw ex;
+      }
       result = ex;
       msgType = TMessageType.EXCEPTION;
     } catch (Exception ex) {
       LOGGER.error("Internal error processing " + getMethodName(), ex);
       if (rethrowUnhandledExceptions()) throw new RuntimeException(ex.getMessage(), ex);
+      if (TBaseProcessor.propagatesWoodyErrors()) {
+        throw ex;
+      }
       if (!isOneway()) {
         result =
             new TApplicationException(

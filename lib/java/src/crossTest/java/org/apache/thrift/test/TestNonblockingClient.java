@@ -42,8 +42,8 @@ import org.apache.thrift.transport.TNonblockingTransport;
 import org.apache.thrift.transport.TSSLTransportFactory;
 import thrift.test.Insanity;
 import thrift.test.Numberz;
-import thrift.test.SecondService;
-import thrift.test.ThriftTest;
+import thrift.test.SecondServiceSrv;
+import thrift.test.ThriftTestSrv;
 import thrift.test.Xception;
 import thrift.test.Xception2;
 import thrift.test.Xtruct;
@@ -58,7 +58,7 @@ public class TestNonblockingClient extends TestClient {
 
   private static CountDownLatch latch;
   private static int returnCode = 0;
-  private static ThriftTest.AsyncClient testClient;
+  private static ThriftTestSrv.AsyncClient testClient;
   private static TAsyncClientManager clientManager;
 
   public static void main(String[] args) {
@@ -191,7 +191,7 @@ public class TestNonblockingClient extends TestClient {
         /** Multiplexed test */
         if (protocol_type.startsWith("multi")) {
           latch = new CountDownLatch(1);
-          SecondService.AsyncClient secondClient = getSecondServiceClient();
+          SecondServiceSrv.AsyncClient secondClient = getSecondServiceClient();
           System.out.print("secondtestString(\"Test2\")");
           secondClient.secondtestString(
               "Test2",
@@ -1032,12 +1032,12 @@ public class TestNonblockingClient extends TestClient {
     System.exit(returnCode);
   }
 
-  private static ThriftTest.AsyncClient getClient() {
-    return new ThriftTest.AsyncClient(getProtocolFactory(), clientManager, getTransport());
+  private static ThriftTestSrv.AsyncClient getClient() {
+    return new ThriftTestSrv.AsyncClient(getProtocolFactory(), clientManager, getTransport());
   }
 
-  private static SecondService.AsyncClient getSecondServiceClient() {
-    return new SecondService.AsyncClient(getProtocolFactory(), clientManager, getTransport());
+  private static SecondServiceSrv.AsyncClient getSecondServiceClient() {
+    return new SecondServiceSrv.AsyncClient(getProtocolFactory(), clientManager, getTransport());
   }
 
   private static TProtocolFactory getProtocolFactory() {
