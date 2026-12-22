@@ -32,7 +32,7 @@ import org.apache.thrift.transport.TTransportException;
 import org.apache.thrift.transport.layered.TFramedTransport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import thrift.test.Srv;
+import thrift.test.SrvSrv;
 
 public class TestTAsyncSSLClientManager extends TestTAsyncClientManager {
 
@@ -45,7 +45,7 @@ public class TestTAsyncSSLClientManager extends TestTAsyncClientManager {
         new TThreadPoolServer(
             new Args(TSSLTransportFactory.getServerSocket(ServerTestBase.PORT))
                 .transportFactory(new TFramedTransport.Factory())
-                .processor(new Srv.Processor<>(new SrvHandler())));
+                .processor(new SrvSrv.Processor<>(new SrvHandler())));
     serverThread_ = new Thread(() -> server_.serve());
     serverThread_.start();
     clientManager_ = new TAsyncClientManager();

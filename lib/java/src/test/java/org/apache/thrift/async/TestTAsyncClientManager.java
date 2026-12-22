@@ -51,8 +51,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import thrift.test.CompactProtoTestStruct;
 import thrift.test.ExceptionWithAMap;
-import thrift.test.Srv;
-import thrift.test.Srv.Iface;
+import thrift.test.SrvSrv;
+import thrift.test.SrvSrv.Iface;
 
 public class TestTAsyncClientManager {
 
@@ -68,7 +68,7 @@ public class TestTAsyncClientManager {
                     new TNonblockingServerSocket(
                         new TNonblockingServerSocket.NonblockingAbstractServerSocketArgs()
                             .port(ServerTestBase.PORT)))
-                .processor(new Srv.Processor(new SrvHandler())));
+                .processor(new SrvSrv.Processor(new SrvHandler())));
     serverThread_ =
         new Thread(
             new Runnable() {
@@ -90,13 +90,13 @@ public class TestTAsyncClientManager {
 
   @Test
   public void testBasicCall() throws Exception {
-    Srv.AsyncClient client = getClient();
+    SrvSrv.AsyncClient client = getClient();
     basicCall(client);
   }
 
   @Test
   public void testBasicCallWithTimeout() throws Exception {
-    Srv.AsyncClient client = getClient();
+    SrvSrv.AsyncClient client = getClient();
     client.setTimeout(5000);
     basicCall(client);
   }
@@ -148,16 +148,17 @@ public class TestTAsyncClientManager {
 
   @Test
   public void testUnexpectedRemoteExceptionCall() throws Exception {
-    new ErrorCallTest<Srv.AsyncClient, Boolean>() {
+    new ErrorCallTest<SrvSrv.AsyncClient, Boolean>() {
       @Override
-      Srv.AsyncClient executeErroringCall(AsyncMethodCallback<Boolean> callback) throws Exception {
-        Srv.AsyncClient client = getClient();
+      SrvSrv.AsyncClient executeErroringCall(AsyncMethodCallback<Boolean> callback)
+          throws Exception {
+        SrvSrv.AsyncClient client = getClient();
         client.declaredExceptionMethod(false, callback);
         return client;
       }
 
       @Override
-      void validateError(Srv.AsyncClient client, Exception error) {
+      void validateError(SrvSrv.AsyncClient client, Exception error) {
         assertFalse(client.hasTimeout());
         assertTrue(error instanceof TException);
       }
@@ -166,16 +167,17 @@ public class TestTAsyncClientManager {
 
   @Test
   public void testDeclaredRemoteExceptionCall() throws Exception {
-    new ErrorCallTest<Srv.AsyncClient, Boolean>() {
+    new ErrorCallTest<SrvSrv.AsyncClient, Boolean>() {
       @Override
-      Srv.AsyncClient executeErroringCall(AsyncMethodCallback<Boolean> callback) throws Exception {
-        Srv.AsyncClient client = getClient();
+      SrvSrv.AsyncClient executeErroringCall(AsyncMethodCallback<Boolean> callback)
+          throws Exception {
+        SrvSrv.AsyncClient client = getClient();
         client.declaredExceptionMethod(true, callback);
         return client;
       }
 
       @Override
-      void validateError(Srv.AsyncClient client, Exception error) {
+      void validateError(SrvSrv.AsyncClient client, Exception error) {
         assertFalse(client.hasTimeout());
         assertEquals(ExceptionWithAMap.class, error.getClass());
         ExceptionWithAMap exceptionWithAMap = (ExceptionWithAMap) error;
@@ -187,17 +189,18 @@ public class TestTAsyncClientManager {
 
   @Test
   public void testTimeoutCall() throws Exception {
-    new ErrorCallTest<Srv.AsyncClient, Integer>() {
+    new ErrorCallTest<SrvSrv.AsyncClient, Integer>() {
       @Override
-      Srv.AsyncClient executeErroringCall(AsyncMethodCallback<Integer> callback) throws Exception {
-        Srv.AsyncClient client = getClient();
+      SrvSrv.AsyncClient executeErroringCall(AsyncMethodCallback<Integer> callback)
+          throws Exception {
+        SrvSrv.AsyncClient client = getClient();
         client.setTimeout(100);
         client.primitiveMethod(callback);
         return client;
       }
 
       @Override
-      void validateError(Srv.AsyncClient client, Exception error) {
+      void validateError(SrvSrv.AsyncClient client, Exception error) {
         assertTrue(client.hasTimeout());
         assertTrue(error instanceof TimeoutException);
       }
@@ -208,7 +211,7 @@ public class TestTAsyncClientManager {
   public void testVoidCall() throws Exception {
     final CountDownLatch latch = new CountDownLatch(1);
     final AtomicBoolean returned = new AtomicBoolean(false);
-    Srv.AsyncClient client = getClient();
+    SrvSrv.AsyncClient client = getClient();
     client.voidMethod(
         new FailureLessCallback<Void>() {
           @Override
@@ -225,7 +228,7 @@ public class TestTAsyncClientManager {
   public void testOnewayCall() throws Exception {
     final CountDownLatch latch = new CountDownLatch(1);
     final AtomicBoolean returned = new AtomicBoolean(false);
-    Srv.AsyncClient client = getClient();
+    SrvSrv.AsyncClient client = getClient();
     client.onewayMethod(
         new FailureLessCallback<Void>() {
           @Override
@@ -262,15 +265,15 @@ public class TestTAsyncClientManager {
     assertEquals(numThreads * numCallsPerThread, numSuccesses);
   }
 
-  private Srv.AsyncClient getClient() throws IOException, TTransportException {
-    return new Srv.AsyncClient(new TBinaryProtocol.Factory(), clientManager_, getClientTransport());
+  private SrvSrv.AsyncClient getClient() throws IOException, TTransportException {
+    return new SrvSrv.AsyncClient(new TBinaryProtocol.Factory(), clientManager_, getClientTransport());
   }
 
   protected TNonblockingTransport getClientTransport() throws TTransportException, IOException {
     return new TNonblockingSocket(ServerTestBase.HOST, ServerTestBase.PORT);
   }
 
-  private void basicCall(Srv.AsyncClient client) throws Exception {
+  private void basicCall(SrvSrv.AsyncClient client) throws Exception {
     final CountDownLatch latch = new CountDownLatch(1);
     final AtomicBoolean returned = new AtomicBoolean(false);
     client.Janky(
@@ -357,7 +360,7 @@ public class TestTAsyncClientManager {
   private class JankyRunnable implements Runnable {
     private final int numCalls_;
     private int numSuccesses_ = 0;
-    private final Srv.AsyncClient client_;
+    private final SrvSrv.AsyncClient client_;
 
     public JankyRunnable(int numCalls) throws Exception {
       numCalls_ = numCalls;

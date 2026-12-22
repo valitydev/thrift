@@ -14,22 +14,24 @@ public class THttpClientResponseHandler implements HttpClientResponseHandler<Inp
   @Override
   public InputStream handleResponse(ClassicHttpResponse response)
       throws HttpException, IOException {
-    try (InputStream is = response.getEntity().getContent()) {
-      int responseCode = response.getCode();
-      if (responseCode != HttpStatus.SC_OK) {
-        throw new IOException("HTTP Response code: " + responseCode);
-      }
+    int responseCode = response.getCode();
+    if (responseCode != HttpStatus.SC_OK) {
+      throw new IOException("HTTP Response code: " + responseCode);
+    }
+    HttpEntity entity = response.getEntity();
+    if (entity == null) {
+      throw new IOException("Missing HTTP response body");
+    }
+    try (InputStream is = entity.getContent()) {
       byte[] readByteArray = readIntoByteArray(is);
       try {
         // Indicate we're done with the content.
-        consume(response.getEntity());
+        consume(entity);
       } catch (IOException ioe) {
         // We ignore this exception, it might only mean the server has no
         // keep-alive capability.
       }
       return new ByteArrayInputStream(readByteArray);
-    } catch (IOException ioe) {
-      throw ioe;
     }
   }
 
