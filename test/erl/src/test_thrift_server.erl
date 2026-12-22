@@ -68,7 +68,8 @@ start(Args) ->
     spawn(fun() -> start_link(Port, ServerOpts), receive after infinity -> ok end end).
 
 start_link(Port, ServerOpts) ->
-    thrift_socket_server:start([{handler, ?MODULE},
+    thrift_socket_server:start([{name, ?MODULE},
+                                {handler, ?MODULE},
                                 {service, thrift_test_thrift},
                                 {port, Port}] ++
                                ServerOpts).
