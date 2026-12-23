@@ -23,7 +23,7 @@
 
   <property name="src" location="src" />
   <property name="javasrc" location="../java/src" />
-  <property name="gen" location="../java/gen-java" />
+  <property name="gen" location="../java/build/generated-sources" />
   <property name="build" location="build" />
   <property file="${basedir}/build.properties"/>
 
@@ -54,6 +54,7 @@
     <tstamp />
     <mkdir dir="${build}"/>
     <mkdir dir="${build}/lib"/>
+    <mkdir dir="${build.tools.dir}"/>
   </target>
 
   <target name="compile" depends="init, resolve">
